@@ -1,17 +1,20 @@
-const STORAGE_KEY = "agent_skyrise_roster_v4";
-const CUBICLES_PER_FLOOR = 4;
-const FLOOR_W = 720;
-const FLOOR_H = 340;
-const WINDOW_H = 66; // Panoramic skyscraper window band at the top of each floor
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-// Random Appearance Pools
-const SKIN_TONES = ["#f7d7c4", "#ecc19c", "#d9a077", "#b97d56", "#8d5524", "#5c381f"];
-const HAIR_COLORS = ["#1a1412", "#3b271c", "#6e472b", "#b58148", "#d6b06d", "#8c3b2b", "#4a4e69"];
-const EYE_COLORS = ["#2b1d14", "#4f3222", "#3b7a57", "#2e6da4", "#8a6d3b", "#111827"];
-const OUTFIT_COLORS = ["#ff4fa3", "#38bdf8", "#818cf8", "#22c55e", "#f59e0b", "#ef4444", "#a855f7", "#14b8a6", "#f43f5e", "#3b82f6"];
-const PANTS_COLORS = ["#1e293b", "#334155", "#0f172a", "#3f3f46", "#1e3a5f", "#4b3832"];
-const HAIR_STYLES_WOMEN = ["long", "bob", "bun", "curly", "braids"];
-const HAIR_STYLES_MEN = ["fade", "short", "curly", "afro", "sidepart"];
+const STORAGE_KEY = "agent_skyrise_roster_3d_v1";
+const CUBICLES_PER_FLOOR = 4;
+const FLOOR_W = 14;
+const FLOOR_D = 8;
+const FLOOR_H = 3.2;
+
+// Diverse Random Appearance Pools
+const SKIN_TONES = [0xf7d7c4, 0xecc19c, 0xd9a077, 0xb97d56, 0x8d5524, 0x5c381f];
+const HAIR_COLORS = [0x1a1412, 0x3b271c, 0x6e472b, 0xb58148, 0xd6b06d, 0x8c3b2b, 0x4a4e69];
+const EYE_COLORS = [0x2b1d14, 0x4f3222, 0x3b7a57, 0x2e6da4, 0x8a6d3b];
+const OUTFIT_COLORS = [0xff4fa3, 0x38bdf8, 0x818cf8, 0x22c55e, 0xf59e0b, 0xef4444, 0xa855f7, 0x14b8a6, 0xf43f5e, 0x3b82f6];
+const PANTS_COLORS = [0x1e293b, 0x334155, 0x0f172a, 0x3f3f46, 0x1e3a5f, 0x4b3832];
+const HAIR_STYLES_WOMEN = ["long", "bob", "bun", "curly"];
+const HAIR_STYLES_MEN = ["fade", "short", "afro"];
 
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -33,440 +36,382 @@ function generateAppearance() {
 function ensureAppearances(list) {
   return list.map((a) => ({
     ...a,
-    appearance: a.appearance || generateAppearance()
+    appearance: a.appearance && typeof a.appearance.skin === "number" ? a.appearance : generateAppearance()
   }));
 }
 
-let agents = loadAgents();
+let agents = ensureAppearances(
+  JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || JSON.parse(JSON.stringify(DEFAULT_AGENTS))
+);
 let activeAgentId = null;
 let draftAppearance = null;
-let floorSimulations = [];
-let animFrameId = null;
 
-const skyriseEl = document.getElementById("skyrise");
-const floorCountEl = document.getElementById("floorCount");
-const agentCountEl = document.getElementById("agentCount");
+function saveAgents() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(agents));
+}
+
+// --- Three.js Scene Setup ---
+const container = document.getElementById("canvasContainer");
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070b18);
+scene.fog = new THREE.FogExp2(0x070b18, 0.018);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(16, 12, 18);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.maxPolarAngle = Math.PI / 2 - 0.04;
+controls.minDistance = 6;
+controls.maxDistance = 42;
+controls.target.set(0, 2.5, 0);
+
+// Lighting
+scene.add(new THREE.AmbientLight(0x8899cc, 0.9));
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.3);
+keyLight.position.set(14, 24, 16);
+keyLight.castShadow = true;
+scene.add(keyLight);
+
+const neonPink = new THREE.PointLight(0xff4fa3, 1.8, 35);
+neonPink.position.set(-10, 8, 8);
+scene.add(neonPink);
+
+const neonCyan = new THREE.PointLight(0x38bdf8, 1.6, 35);
+neonCyan.position.set(10, 6, -8);
+scene.add(neonCyan);
+
+// City Ground & Surrounding Skyline
+function buildCityEnvironment() {
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(140, 140),
+    new THREE.MeshStandardMaterial({ color: 0x0b1020, roughness: 0.9 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  const grid = new THREE.GridHelper(140, 48, 0x24345c, 0x131d36);
+  grid.position.y = 0.02;
+  scene.add(grid);
+
+  const bMat = new THREE.MeshStandardMaterial({ color: 0x10172b, roughness: 0.6 });
+  const winMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const warmMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+
+  const positions = [
+    [-22, -14, 6, 18, 6], [-14, -22, 8, 26, 7], [16, -20, 7, 22, 7],
+    [24, -8, 6, 15, 6], [-24, 8, 7, 14, 6], [22, 14, 8, 20, 6],
+    [0, -26, 10, 30, 7], [-12, 22, 7, 12, 6]
+  ];
+
+  positions.forEach(([x, z, w, h, d], i) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bMat);
+    mesh.position.set(x, h / 2, z);
+    scene.add(mesh);
+
+    // Simple glowing window strip
+    const strip = new THREE.Mesh(
+      new THREE.PlaneGeometry(w * 0.6, h * 0.7),
+      i % 2 === 0 ? winMat : warmMat
+    );
+    strip.position.set(x, h / 2, z + (z < 0 ? d / 2 + 0.05 : -d / 2 - 0.05));
+    if (z >= 0) strip.rotation.y = Math.PI;
+    strip.material = strip.material.clone();
+    strip.material.opacity = 0.18;
+    strip.material.transparent = true;
+    scene.add(strip);
+  });
+}
+buildCityEnvironment();
+
+// --- Skyrise & Agents Builder ---
+const towerGroup = new THREE.Group();
+scene.add(towerGroup);
+
+let interactiveMeshes = [];
+let agentEntities = [];
+
+const CUBICLE_OFFSETS = [
+  { x: -4.2, z: -2.0, deskZ: -3.0 },
+  { x: -1.4, z: -2.0, deskZ: -3.0 },
+  { x: 1.4,  z: -2.0, deskZ: -3.0 },
+  { x: 4.2,  z: -2.0, deskZ: -3.0 }
+];
+
+function create3DHuman(ap) {
+  const group = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({ color: ap.skin, roughness: 0.7 });
+  const outfitMat = new THREE.MeshStandardMaterial({ color: ap.outfitColor, roughness: 0.5 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: ap.pantsColor, roughness: 0.8 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: ap.hairColor, roughness: 0.85 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: ap.eyeColor });
+
+  // Legs
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), pantsMat);
+  leftLeg.position.set(-0.1, 0.26, 0);
+  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), pantsMat);
+  rightLeg.position.set(0.1, 0.26, 0);
+  group.add(leftLeg, rightLeg);
+
+  // Torso
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.26), outfitMat);
+  torso.position.y = 0.8;
+  torso.castShadow = true;
+  group.add(torso);
+
+  // Head
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), skinMat);
+  head.position.y = 1.28;
+  head.castShadow = true;
+  group.add(head);
+
+  // Eyes
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), eyeMat);
+  eyeL.position.set(-0.075, 1.3, 0.19);
+  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), eyeMat);
+  eyeR.position.set(0.075, 1.3, 0.19);
+  group.add(eyeL, eyeR);
+
+  // Hair styles
+  if (ap.hairStyle === "long") {
+    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.22), hairMat);
+    hair.position.set(0, 1.22, -0.09);
+    group.add(hair);
+  } else if (ap.hairStyle === "bun") {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 12, 0, Math.PI * 2, 0, Math.PI / 2), hairMat);
+    cap.position.y = 1.3;
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), hairMat);
+    bun.position.set(0, 1.52, -0.1);
+    group.add(cap, bun);
+  } else if (ap.hairStyle === "afro" || ap.hairStyle === "curly") {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.27, 14, 14), hairMat);
+    puff.position.set(0, 1.36, -0.02);
+    group.add(puff);
+  } else {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 12, 0, Math.PI * 2, 0, Math.PI / 1.8), hairMat);
+    cap.position.y = 1.3;
+    group.add(cap);
+  }
+
+  return { group, leftLeg, rightLeg };
+}
+
+function buildSkyrise3D() {
+  while (towerGroup.children.length > 0) towerGroup.remove(towerGroup.children[0]);
+  interactiveMeshes = [];
+  agentEntities = [];
+
+  const totalFloors = Math.max(1, Math.ceil(agents.length / CUBICLES_PER_FLOOR));
+
+  const slabMat = new THREE.MeshStandardMaterial({ color: 0x161f38, roughness: 0.7 });
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x26355a, roughness: 0.6 });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.16,
+    roughness: 0.1,
+    metalness: 0.2
+  });
+  const deskMat = new THREE.MeshStandardMaterial({ color: 0x6e523f, roughness: 0.8 });
+
+  for (let f = 0; f < totalFloors; f++) {
+    const floorY = f * FLOOR_H;
+    const floorGroup = new THREE.Group();
+    floorGroup.position.y = floorY;
+
+    // Floor Slab
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_W, 0.22, FLOOR_D), slabMat);
+    slab.position.y = 0.11;
+    slab.receiveShadow = true;
+    floorGroup.add(slab);
+
+    // Back & Side Glass Curtain Walls (leaves front open like a Sims cutaway!)
+    const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR_W, FLOOR_H), glassMat);
+    backGlass.position.set(0, FLOOR_H / 2, -FLOOR_D / 2);
+    floorGroup.add(backGlass);
+
+    const leftGlass = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR_D, FLOOR_H), glassMat);
+    leftGlass.rotation.y = Math.PI / 2;
+    leftGlass.position.set(-FLOOR_W / 2, FLOOR_H / 2, 0);
+    floorGroup.add(leftGlass);
+
+    const rightGlass = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR_D, FLOOR_H), glassMat);
+    rightGlass.rotation.y = -Math.PI / 2;
+    rightGlass.position.set(FLOOR_W / 2, FLOOR_H / 2, 0);
+    floorGroup.add(rightGlass);
+
+    // Corner Structural Columns
+    const colGeo = new THREE.BoxGeometry(0.32, FLOOR_H, 0.32);
+    [[-FLOOR_W/2, -FLOOR_D/2], [FLOOR_W/2, -FLOOR_D/2], [-FLOOR_W/2, FLOOR_D/2], [FLOOR_W/2, FLOOR_D/2]].forEach(([cx, cz]) => {
+      const col = new THREE.Mesh(colGeo, wallMat);
+      col.position.set(cx, FLOOR_H / 2, cz);
+      floorGroup.add(col);
+    });
+
+    // 4 Cubicles along the back glass wall
+    const slice = agents.slice(f * CUBICLES_PER_FLOOR, (f + 1) * CUBICLES_PER_FLOOR);
+
+    CUBICLE_OFFSETS.forEach((off, idx) => {
+      const agent = slice[idx];
+
+      // Desk
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.12, 0.9), deskMat);
+      desk.position.set(off.x, 0.85, off.deskZ);
+      floorGroup.add(desk);
+
+      // Partition wall on left side of cubicle
+      const part = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.35, 1.9), wallMat);
+      part.position.set(off.x - 1.25, 0.8, off.deskZ + 0.5);
+      floorGroup.add(part);
+
+      // Monitor
+      const statusColor = !agent ? 0x334155 : agent.status === "working" ? 0x22c55e : agent.status === "calling_tool" ? 0x38bdf8 : 0x64748b;
+      const mon = new THREE.Mesh(
+        new THREE.BoxGeometry(0.75, 0.45, 0.06),
+        new THREE.MeshBasicMaterial({ color: statusColor })
+      );
+      mon.position.set(off.x, 1.22, off.deskZ - 0.1);
+      floorGroup.add(mon);
+
+      if (agent) {
+        const human = create3DHuman(agent.appearance);
+        human.group.position.set(off.x, 0.22, off.z);
+        human.group.traverse((child) => {
+          if (child.isMesh) {
+            child.userData = { agentId: agent.id };
+            interactiveMeshes.push(child);
+          }
+        });
+        floorGroup.add(human.group);
+
+        // Make desk/monitor clickable too
+        mon.userData = { agentId: agent.id };
+        interactiveMeshes.push(mon);
+
+        agentEntities.push({
+          agent,
+          human,
+          homeX: off.x,
+          homeZ: off.z,
+          targetX: off.x,
+          targetZ: off.z,
+          waitTimer: Math.random() * 140 + 40,
+          bob: Math.random() * Math.PI * 2
+        });
+      }
+    });
+
+    towerGroup.add(floorGroup);
+  }
+
+  // Rooftop Cap & Neon Spire
+  const roofY = totalFloors * FLOOR_H;
+  const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_W + 0.4, 0.35, FLOOR_D + 0.4), slabMat);
+  roofSlab.position.y = roofY + 0.17;
+  towerGroup.add(roofSlab);
+
+  const spire = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.14, 3.2, 12),
+    new THREE.MeshBasicMaterial({ color: 0xff4fa3 })
+  );
+  spire.position.y = roofY + 1.9;
+  towerGroup.add(spire);
+
+  document.getElementById("floorCount").textContent = totalFloors;
+  document.getElementById("agentCount").textContent = agents.length;
+  controls.target.y = Math.max(2, roofY / 2);
+}
+
+buildSkyrise3D();
+
+// --- Tap / Click 3D Raycasting ---
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downPos = { x: 0, y: 0 };
+
+renderer.domElement.addEventListener("pointerdown", (e) => {
+  downPos = { x: e.clientX, y: e.clientY };
+});
+
+renderer.domElement.addEventListener("pointerup", (e) => {
+  // Ignore drags used to orbit the camera
+  if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
+
+  pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+
+  const hits = raycaster.intersectObjects(interactiveMeshes, false);
+  if (hits.length > 0) {
+    const agentId = hits[0].object.userData.agentId;
+    const found = agents.find((a) => a.id === agentId);
+    if (found) openDrawer(found, "computer");
+  }
+});
+
+// --- Animation Loop ---
+function animate() {
+  requestAnimationFrame(animate);
+
+  for (const ent of agentEntities) {
+    const dx = ent.targetX - ent.human.group.position.x;
+    const dz = ent.targetZ - ent.human.group.position.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist > 0.08) {
+      const speed = 0.035;
+      ent.human.group.position.x += (dx / dist) * speed;
+      ent.human.group.position.z += (dz / dist) * speed;
+      ent.human.group.rotation.y = Math.atan2(dx, dz);
+
+      ent.bob += 0.2;
+      ent.human.leftLeg.rotation.x = Math.sin(ent.bob) * 0.45;
+      ent.human.rightLeg.rotation.x = -Math.sin(ent.bob) * 0.45;
+    } else {
+      ent.human.leftLeg.rotation.x = 0;
+      ent.human.rightLeg.rotation.x = 0;
+      ent.waitTimer -= 1;
+      if (ent.waitTimer <= 0) {
+        const wander = ent.agent.status === "idle" ? Math.random() < 0.75 : Math.random() < 0.35;
+        if (wander) {
+          ent.targetX = (Math.random() - 0.5) * 10;
+          ent.targetZ = 0.8 + Math.random() * 2.2;
+        } else {
+          ent.targetX = ent.homeX;
+          ent.targetZ = ent.homeZ;
+        }
+        ent.waitTimer = Math.random() * 220 + 100;
+      }
+    }
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// --- UI Drawer Logic ---
 const drawerBackdrop = document.getElementById("drawerBackdrop");
 const tabBar = document.getElementById("tabBar");
 const tabComputer = document.getElementById("tabComputer");
 const agentForm = document.getElementById("agentForm");
 const taskForm = document.getElementById("taskForm");
 const deleteBtn = document.getElementById("deleteBtn");
-const drawerAvatarCanvas = document.getElementById("drawerAvatarCanvas");
-
-// Pre-generated skyline buildings for the window view
-const SKYLINE_BUILDERS = [
-  { x: 10, w: 38, h: 48 }, { x: 52, w: 28, h: 36 }, { x: 86, w: 50, h: 56 },
-  { x: 142, w: 34, h: 42 }, { x: 184, w: 46, h: 52 }, { x: 238, w: 32, h: 34 },
-  { x: 278, w: 56, h: 60 }, { x: 342, w: 40, h: 44 }, { x: 388, w: 48, h: 54 },
-  { x: 444, w: 36, h: 38 }, { x: 488, w: 54, h: 58 }, { x: 548, w: 38, h: 46 },
-  { x: 594, w: 48, h: 50 }, { x: 648, w: 62, h: 57 }
-];
-
-// Cubicle slot coordinates shifted below the window band
-const CUBICLE_SLOTS = [
-  { x: 24,  y: WINDOW_H + 14,  w: 190, h: 98, seatX: 118, seatY: WINDOW_H + 74,  deskY: WINDOW_H + 30 },
-  { x: 234, y: WINDOW_H + 14,  w: 190, h: 98, seatX: 328, seatY: WINDOW_H + 74,  deskY: WINDOW_H + 30 },
-  { x: 24,  y: WINDOW_H + 162, w: 190, h: 98, seatX: 118, seatY: WINDOW_H + 190, deskY: WINDOW_H + 224 },
-  { x: 234, y: WINDOW_H + 162, w: 190, h: 98, seatX: 328, seatY: WINDOW_H + 190, deskY: WINDOW_H + 224 }
-];
-
-const LOUNGE_POINTS = [
-  { x: 520, y: WINDOW_H + 138 },
-  { x: 595, y: WINDOW_H + 96 },
-  { x: 605, y: WINDOW_H + 192 },
-  { x: 472, y: WINDOW_H + 138 },
-  { x: 225, y: WINDOW_H + 138 }
-];
-
-function loadAgents() {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  const raw = saved ? JSON.parse(saved) : JSON.parse(JSON.stringify(DEFAULT_AGENTS));
-  return ensureAppearances(raw);
-}
-
-function saveAgents() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(agents));
-}
-
-// Draws a custom human character with their exact skin, hair, eyes, and outfit
-function drawHuman(ctx, x, y, ap, walking, bob, scale = 1) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-
-  const legSwing = walking ? Math.sin(bob * 1.4) * 3.5 : 0;
-  const bounce = walking ? Math.abs(Math.sin(bob)) * -2 : 0;
-
-  // Shadow
-  ctx.fillStyle = "rgba(0,0,0,0.38)";
-  ctx.beginPath();
-  ctx.ellipse(0, 20, 11, 4.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Legs
-  ctx.fillStyle = ap.pantsColor;
-  ctx.fillRect(-6, 8 + legSwing * 0.5, 5, 11);
-  ctx.fillRect(1, 8 - legSwing * 0.5, 5, 11);
-
-  // Torso / Outfit
-  ctx.fillStyle = ap.outfitColor;
-  ctx.beginPath();
-  ctx.roundRect(-9, -4 + bounce, 18, 14, 4);
-  ctx.fill();
-
-  // Collar / shirt detail
-  ctx.fillStyle = "rgba(255,255,255,0.22)";
-  ctx.fillRect(-3, -4 + bounce, 6, 4);
-
-  // Arms
-  ctx.fillStyle = ap.skin;
-  ctx.fillRect(-12, -2 + bounce, 3.5, 9);
-  ctx.fillRect(8.5, -2 + bounce, 3.5, 9);
-
-  // Back hair layer for long / braids
-  ctx.fillStyle = ap.hairColor;
-  if (ap.hairStyle === "long") {
-    ctx.beginPath();
-    ctx.roundRect(-10.5, -20 + bounce, 21, 22, 6);
-    ctx.fill();
-  } else if (ap.hairStyle === "braids") {
-    ctx.fillRect(-11, -16 + bounce, 3.5, 18);
-    ctx.fillRect(7.5, -16 + bounce, 3.5, 18);
-  } else if (ap.hairStyle === "bun") {
-    ctx.beginPath();
-    ctx.arc(0, -25 + bounce, 4.8, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Head
-  ctx.fillStyle = ap.skin;
-  ctx.beginPath();
-  ctx.arc(0, -14 + bounce, 9.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Eyes (using agent's unique eye color)
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(-5, -15 + bounce, 3.2, 2.5);
-  ctx.fillRect(1.8, -15 + bounce, 3.2, 2.5);
-  ctx.fillStyle = ap.eyeColor;
-  ctx.fillRect(-4, -14.8 + bounce, 1.8, 2.1);
-  ctx.fillRect(2.8, -14.8 + bounce, 1.8, 2.1);
-
-  // Front hair styles
-  ctx.fillStyle = ap.hairColor;
-  if (ap.hairStyle === "afro" || ap.hairStyle === "curly") {
-    ctx.beginPath();
-    ctx.arc(0, -19 + bounce, 10.5, Math.PI, 0);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(-6, -21 + bounce, 4.5, 0, Math.PI * 2);
-    ctx.arc(6, -21 + bounce, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (ap.hairStyle === "bob") {
-    ctx.beginPath();
-    ctx.arc(0, -16 + bounce, 10.2, Math.PI * 0.9, Math.PI * 0.1);
-    ctx.fill();
-    ctx.fillRect(-10, -16 + bounce, 3, 10);
-    ctx.fillRect(7, -16 + bounce, 3, 10);
-  } else if (ap.hairStyle === "fade") {
-    ctx.beginPath();
-    ctx.arc(0, -17.5 + bounce, 9.2, Math.PI, 0);
-    ctx.fill();
-  } else if (ap.hairStyle === "sidepart") {
-    ctx.beginPath();
-    ctx.arc(0, -16.5 + bounce, 9.6, Math.PI, 0);
-    ctx.fill();
-    ctx.fillRect(-9, -19 + bounce, 12, 4);
-  } else {
-    ctx.beginPath();
-    ctx.arc(0, -16.5 + bounce, 9.6, Math.PI, 0);
-    ctx.fill();
-  }
-
-  ctx.restore();
-}
-
-function drawDrawerAvatar(ap) {
-  const ctx = drawerAvatarCanvas.getContext("2d");
-  ctx.clearRect(0, 0, 48, 48);
-  drawHuman(ctx, 24, 34, ap, false, 0, 1.05);
-}
-
-function buildSkyrise() {
-  if (animFrameId) cancelAnimationFrame(animFrameId);
-  skyriseEl.innerHTML = "";
-  floorSimulations = [];
-
-  const totalFloors = Math.max(1, Math.ceil(agents.length / CUBICLES_PER_FLOOR));
-
-  for (let f = 0; f < totalFloors; f++) {
-    const slice = agents.slice(f * CUBICLES_PER_FLOOR, (f + 1) * CUBICLES_PER_FLOOR);
-
-    const card = document.createElement("section");
-    card.className = "floor-card";
-
-    const header = document.createElement("div");
-    header.className = "floor-header";
-    header.innerHTML = `<span>Floor ${f + 1} • Skyscraper Suite</span><span>${slice.length}/${CUBICLES_PER_FLOOR} Occupied</span>`;
-    card.appendChild(header);
-
-    const canvas = document.createElement("canvas");
-    canvas.className = "floor-canvas";
-    canvas.width = FLOOR_W;
-    canvas.height = FLOOR_H;
-    card.appendChild(canvas);
-
-    const entities = slice.map((agent, idx) => {
-      const slot = CUBICLE_SLOTS[idx];
-      return {
-        agent,
-        slot,
-        x: slot.seatX,
-        y: slot.seatY,
-        targetX: slot.seatX,
-        targetY: slot.seatY,
-        waitTimer: Math.random() * 140 + 40,
-        bob: Math.random() * Math.PI * 2,
-        walking: false
-      };
-    });
-
-    canvas.addEventListener("click", (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const cx = (e.clientX - rect.left) * (FLOOR_W / rect.width);
-      const cy = (e.clientY - rect.top) * (FLOOR_H / rect.height);
-
-      for (const ent of entities) {
-        if (Math.hypot(cx - ent.x, cy - ent.y) < 30) {
-          openDrawer(ent.agent, "computer");
-          return;
-        }
-      }
-
-      for (let i = 0; i < CUBICLE_SLOTS.length; i++) {
-        const s = CUBICLE_SLOTS[i];
-        if (cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h) {
-          if (slice[i]) openDrawer(slice[i], "computer");
-          else openDrawer(null, "settings");
-          return;
-        }
-      }
-    });
-
-    skyriseEl.appendChild(card);
-    floorSimulations.push({ canvas, ctx: canvas.getContext("2d"), entities, floorNum: f + 1 });
-  }
-
-  const roof = document.createElement("div");
-  roof.className = "roof-banner";
-  roof.textContent = "▲ AGENT SKYRISE HQ • PANORAMIC CITY VIEW ▲";
-  skyriseEl.appendChild(roof);
-
-  floorCountEl.textContent = totalFloors;
-  agentCountEl.textContent = agents.length;
-
-  animate();
-}
-
-function drawSkylineWindows(ctx, time, floorNum) {
-  // Twilight / Night Sky Gradient
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, WINDOW_H);
-  skyGrad.addColorStop(0, "#0b1026");
-  skyGrad.addColorStop(0.6, "#1f1d4a");
-  skyGrad.addColorStop(1, "#4c2a6b");
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, FLOOR_W, WINDOW_H);
-
-  // Subtle stars
-  ctx.fillStyle = "rgba(255,255,255,0.7)";
-  for (let i = 0; i < 16; i++) {
-    const sx = ((i * 53 + floorNum * 19) % FLOOR_W);
-    const sy = 6 + ((i * 17) % 24);
-    ctx.fillRect(sx, sy, 1.5, 1.5);
-  }
-
-  // Distant skyscraper silhouettes & lit windows
-  SKYLINE_BUILDERS.forEach((b, idx) => {
-    const topY = WINDOW_H - b.h;
-    ctx.fillStyle = "#0e152b";
-    ctx.fillRect(b.x, topY, b.w, b.h);
-
-    for (let wy = topY + 6; wy < WINDOW_H - 6; wy += 9) {
-      for (let wx = b.x + 5; wx < b.x + b.w - 6; wx += 8) {
-        const lit = Math.sin(idx * 13 + wx * 3 + wy * 7 + Math.floor(time / 4000)) > 0.15;
-        if (lit) {
-          ctx.fillStyle = (wx + wy) % 3 === 0 ? "rgba(56, 189, 248, 0.7)" : "rgba(253, 224, 71, 0.65)";
-          ctx.fillRect(wx, wy, 4, 4);
-        }
-      }
-    }
-  });
-
-  // Floor-to-ceiling window frame mullions
-  ctx.strokeStyle = "#33446e";
-  ctx.lineWidth = 4;
-  for (let x = 0; x <= FLOOR_W; x += 90) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, WINDOW_H);
-    ctx.stroke();
-  }
-
-  // Glass diagonal sheen
-  ctx.fillStyle = "rgba(255,255,255,0.06)";
-  ctx.beginPath();
-  ctx.moveTo(40, 0); ctx.lineTo(120, 0); ctx.lineTo(60, WINDOW_H); ctx.lineTo(0, WINDOW_H);
-  ctx.fill();
-
-  // Window sill divider
-  ctx.fillStyle = "#26355a";
-  ctx.fillRect(0, WINDOW_H - 4, FLOOR_W, 6);
-}
-
-function drawFloor(sim, time) {
-  const { ctx, entities, floorNum } = sim;
-
-  // 1. Panoramic Windows View
-  drawSkylineWindows(ctx, time, floorNum);
-
-  // 2. Office Floor Base
-  ctx.fillStyle = "#161d30";
-  ctx.fillRect(0, WINDOW_H, FLOOR_W, FLOOR_H - WINDOW_H);
-
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
-  ctx.lineWidth = 1;
-  for (let gx = 0; gx < FLOOR_W; gx += 30) {
-    ctx.beginPath(); ctx.moveTo(gx, WINDOW_H); ctx.lineTo(gx, FLOOR_H); ctx.stroke();
-  }
-  for (let gy = WINDOW_H; gy < FLOOR_H; gy += 30) {
-    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(FLOOR_W, gy); ctx.stroke();
-  }
-
-  // Central neon walkway carpet
-  ctx.fillStyle = "#1f2942";
-  ctx.fillRect(0, WINDOW_H + 116, FLOOR_W, 42);
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
-  ctx.strokeRect(0, WINDOW_H + 116, FLOOR_W, 42);
-
-  // Break Lounge
-  ctx.fillStyle = "#1c243b";
-  ctx.fillRect(452, WINDOW_H + 14, 244, 246);
-  ctx.strokeStyle = "#33446e";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(452, WINDOW_H + 14, 244, 246);
-
-  ctx.fillStyle = "#5c4033";
-  ctx.fillRect(620, WINDOW_H + 40, 52, 108);
-  ctx.fillStyle = "#0f172a";
-  ctx.fillRect(634, WINDOW_H + 58, 24, 26);
-
-  ctx.fillStyle = "#ff4fa3";
-  ctx.font = "bold 11px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("BREAK LOUNGE", 550, WINDOW_H + 36);
-
-  ctx.fillStyle = "#3b2f63";
-  ctx.fillRect(500, WINDOW_H + 198, 110, 38);
-  ctx.fillStyle = "#4f3e82";
-  ctx.fillRect(500, WINDOW_H + 224, 110, 14);
-
-  // Cubicles
-  CUBICLE_SLOTS.forEach((s, i) => {
-    const ent = entities[i];
-    ctx.fillStyle = ent ? "#1e2a47" : "rgba(15, 22, 41, 0.65)";
-    ctx.fillRect(s.x, s.y, s.w, s.h);
-    ctx.strokeStyle = ent ? "#3d5285" : "#2b3859";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(s.x, s.y, s.w, s.h);
-
-    ctx.fillStyle = "#6e523f";
-    ctx.fillRect(s.x + 28, s.deskY, 134, 24);
-
-    const status = ent ? ent.agent.status : "empty";
-    let glowColor = "#334155";
-    if (status === "working") glowColor = "#22c55e";
-    if (status === "calling_tool") glowColor = "#38bdf8";
-
-    ctx.fillStyle = "#070b14";
-    ctx.fillRect(s.x + 70, s.deskY + 4, 50, 15);
-    ctx.strokeStyle = glowColor;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(s.x + 70, s.deskY + 4, 50, 15);
-
-    if (status === "working" || status === "calling_tool") {
-      ctx.fillStyle = glowColor;
-      const barW = 14 + Math.sin(time * 0.008 + i) * 14;
-      ctx.fillRect(s.x + 76, s.deskY + 9, barW, 4);
-    }
-
-    ctx.fillStyle = "#0f172a";
-    ctx.beginPath();
-    ctx.arc(s.seatX, s.seatY, 12, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (!ent) {
-      ctx.fillStyle = "#64748b";
-      ctx.font = "bold 12px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("+ Empty Cubicle", s.x + s.w / 2, s.y + s.h / 2 + 4);
-    }
-  });
-
-  // Update & draw walking human agents
-  for (const ent of entities) {
-    const dx = ent.targetX - ent.x;
-    const dy = ent.targetY - ent.y;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist > 2) {
-      const speed = 1.05;
-      ent.x += (dx / dist) * speed;
-      ent.y += (dy / dist) * speed;
-      ent.walking = true;
-      ent.bob += 0.25;
-    } else {
-      ent.walking = false;
-      ent.waitTimer -= 1;
-      if (ent.waitTimer <= 0) {
-        const goToLounge = ent.agent.status === "idle" ? Math.random() < 0.75 : Math.random() < 0.3;
-        if (goToLounge) {
-          const p = LOUNGE_POINTS[Math.floor(Math.random() * LOUNGE_POINTS.length)];
-          ent.targetX = p.x + (Math.random() * 24 - 12);
-          ent.targetY = p.y + (Math.random() * 24 - 12);
-        } else {
-          ent.targetX = ent.slot.seatX;
-          ent.targetY = ent.slot.seatY;
-        }
-        ent.waitTimer = Math.random() * 220 + 120;
-      }
-    }
-
-    // Status glow ring under feet
-    ctx.strokeStyle =
-      ent.agent.status === "working" ? "#22c55e" :
-      ent.agent.status === "calling_tool" ? "#38bdf8" : "#94a3b8";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(ent.x, ent.y + 18, 13, 5, 0, 0, Math.PI * 2);
-    ctx.stroke();
-
-    drawHuman(ctx, ent.x, ent.y, ent.agent.appearance, ent.walking, ent.bob, 1);
-
-    // Name tag above head
-    ctx.fillStyle = "rgba(7, 10, 19, 0.85)";
-    ctx.fillRect(ent.x - 28, ent.y - 44, 56, 14);
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 10px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(ent.agent.name, ent.x, ent.y - 34);
-  }
-}
-
-function animate(time = 0) {
-  for (const sim of floorSimulations) drawFloor(sim, time);
-  animFrameId = requestAnimationFrame(animate);
-}
 
 function setTab(tabName) {
   document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -477,7 +422,7 @@ function setTab(tabName) {
 }
 
 function renderComputerScreen(agent) {
-  drawDrawerAvatar(agent.appearance);
+  document.getElementById("drawerAvatarBadge").textContent = agent.appearance.gender === "woman" ? "👩" : "👨";
   document.getElementById("drawerTitle").textContent = `${agent.name}'s Computer`;
   document.getElementById("drawerSub").textContent = `${agent.role} • ${agent.appearance.gender === "woman" ? "Woman" : "Man"}`;
   document.getElementById("monitorTitle").textContent = `${agent.name.toLowerCase()}@skyrise:~`;
@@ -498,18 +443,17 @@ function openDrawer(agent, defaultTab) {
   const isNew = !agent;
   activeAgentId = isNew ? null : agent.id;
   draftAppearance = isNew ? generateAppearance() : { ...agent.appearance };
-
   tabBar.classList.toggle("hidden", isNew);
 
   if (isNew) {
-    drawDrawerAvatar(draftAppearance);
+    document.getElementById("drawerAvatarBadge").textContent = draftAppearance.gender === "woman" ? "👩" : "👨";
     document.getElementById("drawerTitle").textContent = "Hire New Agent";
-    document.getElementById("drawerSub").textContent = "Randomized human avatar ready";
+    document.getElementById("drawerSub").textContent = "Adds a 3D avatar & cubicle";
     document.getElementById("agentId").value = "";
     document.getElementById("agentName").value = "";
     document.getElementById("agentRole").value = "";
     document.getElementById("agentStatus").value = "working";
-    document.getElementById("agentTask").value = "Setting up new workstation";
+    document.getElementById("agentTask").value = "Setting up 3D workstation";
     document.getElementById("agentPrompt").value = "";
     deleteBtn.style.display = "none";
     setTab("settings");
@@ -524,7 +468,6 @@ function openDrawer(agent, defaultTab) {
     deleteBtn.style.display = "inline-block";
     setTab(defaultTab || "computer");
   }
-
   drawerBackdrop.classList.remove("hidden");
 }
 
@@ -534,7 +477,7 @@ function closeDrawer() {
 
 document.getElementById("randomizeLookBtn").addEventListener("click", () => {
   draftAppearance = generateAppearance();
-  drawDrawerAvatar(draftAppearance);
+  document.getElementById("drawerAvatarBadge").textContent = draftAppearance.gender === "woman" ? "👩" : "👨";
 });
 
 document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -554,11 +497,7 @@ taskForm.addEventListener("submit", (e) => {
       status: "working",
       currentTask: taskText,
       progress: 25,
-      terminal: [
-        ...(a.terminal || []).slice(-3),
-        `> TASK: ${taskText}`,
-        `> [RUNNING] Executing workflow...`
-      ]
+      terminal: [...(a.terminal || []).slice(-3), `> TASK: ${taskText}`, "> [RUNNING] Executing workflow..."]
     };
     renderComputerScreen(updated);
     return updated;
@@ -566,7 +505,7 @@ taskForm.addEventListener("submit", (e) => {
 
   input.value = "";
   saveAgents();
-  buildSkyrise();
+  buildSkyrise3D();
 });
 
 agentForm.addEventListener("submit", (e) => {
@@ -593,7 +532,7 @@ agentForm.addEventListener("submit", (e) => {
   }
 
   saveAgents();
-  buildSkyrise();
+  buildSkyrise3D();
   closeDrawer();
 });
 
@@ -601,7 +540,7 @@ deleteBtn.addEventListener("click", () => {
   const id = document.getElementById("agentId").value;
   agents = agents.filter((a) => a.id !== id);
   saveAgents();
-  buildSkyrise();
+  buildSkyrise3D();
   closeDrawer();
 });
 
@@ -610,11 +549,8 @@ document.getElementById("closeDrawerBtn").addEventListener("click", closeDrawer)
 drawerBackdrop.addEventListener("click", (e) => {
   if (e.target === drawerBackdrop) closeDrawer();
 });
-
 document.getElementById("resetBtn").addEventListener("click", () => {
   localStorage.removeItem(STORAGE_KEY);
   agents = ensureAppearances(JSON.parse(JSON.stringify(DEFAULT_AGENTS)));
-  buildSkyrise();
+  buildSkyrise3D();
 });
-
-buildSkyrise();

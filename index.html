@@ -3,25 +3,29 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Agent Skyrise</title>
+  <title>Agent Skyrise 3D</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#070a13" />
   <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
   <header class="city-header">
     <div>
-      <h1>Agent Skyrise</h1>
-      <p class="subtitle">Live Simulation • Tap an agent or cubicle</p>
+      <h1>Agent Skyrise 3D</h1>
+      <p class="subtitle">Drag to orbit • Pinch/scroll to zoom • Tap an agent</p>
     </div>
     <button id="resetBtn" class="icon-btn" title="Reset Tower">↺</button>
   </header>
 
-  <main class="city-viewport">
-    <div id="skyrise" class="skyrise">
-      <!-- Live animated cutaway floors injected by app.js -->
-    </div>
-  </main>
+  <main id="canvasContainer" class="city-viewport-3d"></main>
 
   <!-- Sticky Bottom Dock -->
   <nav class="bottom-dock">
@@ -38,7 +42,7 @@
       <div class="drawer-handle"></div>
       <div class="drawer-header">
         <div class="drawer-title-group">
-          <canvas id="drawerAvatarCanvas" width="48" height="48" style="border-radius:50%;background:#16213d;border:2px solid #ff4fa3;"></canvas>
+          <div id="drawerAvatarBadge" class="drawer-avatar-dot">🤖</div>
           <div>
             <h2 id="drawerTitle">Agent Workstation</h2>
             <div id="drawerSub" class="drawer-sub">Live Computer View</div>
@@ -101,7 +105,7 @@
 
         <label>Status
           <select id="agentStatus">
-            <option value="idle">Idle (Walking / Coffee)</option>
+            <option value="idle">Idle (Walking / Lounge)</option>
             <option value="working">Working (At Desk)</option>
             <option value="calling_tool">Calling Tool (Active API)</option>
           </select>
@@ -124,6 +128,6 @@
   </div>
 
   <script src="agents.config.js"></script>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
