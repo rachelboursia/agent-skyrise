@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Agent Skyrise</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0b0f19" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="city-header">
+    <div>
+      <h1>Agent Skyrise</h1>
+      <p class="subtitle">Tap a cubicle to inspect or edit</p>
+    </div>
+    <button id="resetBtn" class="icon-btn" title="Reset Tower">↺</button>
+  </header>
+
+  <main class="city-viewport">
+    <div id="skyrise" class="skyrise">
+      <!-- Roof & Floors injected by app.js -->
+    </div>
+    <div class="ground"></div>
+  </main>
+
+  <!-- Sticky Bottom Dock -->
+  <nav class="bottom-dock">
+    <div class="stats">
+      <span><strong id="floorCount">1</strong> Floors</span>
+      <span><strong id="agentCount">0</strong> Agents</span>
+    </div>
+    <button id="hireBtn" class="primary-btn">+ Hire Agent</button>
+  </nav>
+
+  <!-- Slide-Up Bottom Sheet Modal -->
+  <div id="drawerBackdrop" class="backdrop hidden">
+    <div class="drawer" role="dialog" aria-modal="true">
+      <div class="drawer-handle"></div>
+      <div class="drawer-header">
+        <h2 id="drawerTitle">Agent Details</h2>
+        <button id="closeDrawerBtn" class="icon-btn">✕</button>
+      </div>
+
+      <form id="agentForm" class="drawer-form">
+        <input type="hidden" id="agentId" />
+
+        <div class="form-row">
+          <label>Emoji
+            <input type="text" id="agentEmoji" maxlength="2" required />
+          </label>
+          <label class="grow">Name
+            <input type="text" id="agentName" required placeholder="e.g. Atlas" />
+          </label>
+        </div>
+
+        <label>Role / Title
+          <input type="text" id="agentRole" required placeholder="e.g. Code Reviewer" />
+        </label>
+
+        <label>Status
+          <select id="agentStatus">
+            <option value="idle">Idle</option>
+            <option value="working">Working</option>
+            <option value="calling_tool">Calling Tool</option>
+          </select>
+        </label>
+
+        <label>System Prompt (Instructions)
+          <textarea id="agentPrompt" rows="3" placeholder="Tell this agent how to behave..."></textarea>
+        </label>
+
+        <div class="log-box">
+          <div class="log-title">Recent Activity</div>
+          <div id="agentLogs" class="log-entries"></div>
+        </div>
+
+        <div class="drawer-actions">
+          <button type="button" id="deleteBtn" class="danger-btn">Remove</button>
+          <button type="submit" class="primary-btn">Save Agent</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="agents.config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
