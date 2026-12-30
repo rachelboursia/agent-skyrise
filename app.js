@@ -1,10 +1,45 @@
-const STORAGE_KEY = "agent_skyrise_roster_v3";
+const STORAGE_KEY = "agent_skyrise_roster_v4";
 const CUBICLES_PER_FLOOR = 4;
 const FLOOR_W = 720;
-const FLOOR_H = 300;
+const FLOOR_H = 340;
+const WINDOW_H = 66; // Panoramic skyscraper window band at the top of each floor
+
+// Random Appearance Pools
+const SKIN_TONES = ["#f7d7c4", "#ecc19c", "#d9a077", "#b97d56", "#8d5524", "#5c381f"];
+const HAIR_COLORS = ["#1a1412", "#3b271c", "#6e472b", "#b58148", "#d6b06d", "#8c3b2b", "#4a4e69"];
+const EYE_COLORS = ["#2b1d14", "#4f3222", "#3b7a57", "#2e6da4", "#8a6d3b", "#111827"];
+const OUTFIT_COLORS = ["#ff4fa3", "#38bdf8", "#818cf8", "#22c55e", "#f59e0b", "#ef4444", "#a855f7", "#14b8a6", "#f43f5e", "#3b82f6"];
+const PANTS_COLORS = ["#1e293b", "#334155", "#0f172a", "#3f3f46", "#1e3a5f", "#4b3832"];
+const HAIR_STYLES_WOMEN = ["long", "bob", "bun", "curly", "braids"];
+const HAIR_STYLES_MEN = ["fade", "short", "curly", "afro", "sidepart"];
+
+function pick(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function generateAppearance() {
+  const gender = Math.random() < 0.5 ? "woman" : "man";
+  return {
+    gender,
+    skin: pick(SKIN_TONES),
+    hairColor: pick(HAIR_COLORS),
+    hairStyle: gender === "woman" ? pick(HAIR_STYLES_WOMEN) : pick(HAIR_STYLES_MEN),
+    eyeColor: pick(EYE_COLORS),
+    outfitColor: pick(OUTFIT_COLORS),
+    pantsColor: pick(PANTS_COLORS)
+  };
+}
+
+function ensureAppearances(list) {
+  return list.map((a) => ({
+    ...a,
+    appearance: a.appearance || generateAppearance()
+  }));
+}
 
 let agents = loadAgents();
 let activeAgentId = null;
+let draftAppearance = null;
 let floorSimulations = [];
 let animFrameId = null;
 
@@ -17,30 +52,145 @@ const tabComputer = document.getElementById("tabComputer");
 const agentForm = document.getElementById("agentForm");
 const taskForm = document.getElementById("taskForm");
 const deleteBtn = document.getElementById("deleteBtn");
+const drawerAvatarCanvas = document.getElementById("drawerAvatarCanvas");
 
-// Cubicle slot coordinates (2 on top row, 2 on bottom row, hallway down middle)
+// Pre-generated skyline buildings for the window view
+const SKYLINE_BUILDERS = [
+  { x: 10, w: 38, h: 48 }, { x: 52, w: 28, h: 36 }, { x: 86, w: 50, h: 56 },
+  { x: 142, w: 34, h: 42 }, { x: 184, w: 46, h: 52 }, { x: 238, w: 32, h: 34 },
+  { x: 278, w: 56, h: 60 }, { x: 342, w: 40, h: 44 }, { x: 388, w: 48, h: 54 },
+  { x: 444, w: 36, h: 38 }, { x: 488, w: 54, h: 58 }, { x: 548, w: 38, h: 46 },
+  { x: 594, w: 48, h: 50 }, { x: 648, w: 62, h: 57 }
+];
+
+// Cubicle slot coordinates shifted below the window band
 const CUBICLE_SLOTS = [
-  { x: 24,  y: 22,  w: 190, h: 104, seatX: 118, seatY: 88,  deskY: 42 },
-  { x: 234, y: 22,  w: 190, h: 104, seatX: 328, seatY: 88,  deskY: 42 },
-  { x: 24,  y: 174, w: 190, h: 104, seatX: 118, seatY: 204, deskY: 240 },
-  { x: 234, y: 174, w: 190, h: 104, seatX: 328, seatY: 204, deskY: 240 }
+  { x: 24,  y: WINDOW_H + 14,  w: 190, h: 98, seatX: 118, seatY: WINDOW_H + 74,  deskY: WINDOW_H + 30 },
+  { x: 234, y: WINDOW_H + 14,  w: 190, h: 98, seatX: 328, seatY: WINDOW_H + 74,  deskY: WINDOW_H + 30 },
+  { x: 24,  y: WINDOW_H + 162, w: 190, h: 98, seatX: 118, seatY: WINDOW_H + 190, deskY: WINDOW_H + 224 },
+  { x: 234, y: WINDOW_H + 162, w: 190, h: 98, seatX: 328, seatY: WINDOW_H + 190, deskY: WINDOW_H + 224 }
 ];
 
 const LOUNGE_POINTS = [
-  { x: 520, y: 150 },
-  { x: 600, y: 110 },
-  { x: 615, y: 205 },
-  { x: 470, y: 150 },
-  { x: 225, y: 150 }
+  { x: 520, y: WINDOW_H + 138 },
+  { x: 595, y: WINDOW_H + 96 },
+  { x: 605, y: WINDOW_H + 192 },
+  { x: 472, y: WINDOW_H + 138 },
+  { x: 225, y: WINDOW_H + 138 }
 ];
 
 function loadAgents() {
   const saved = localStorage.getItem(STORAGE_KEY);
-  return saved ? JSON.parse(saved) : JSON.parse(JSON.stringify(DEFAULT_AGENTS));
+  const raw = saved ? JSON.parse(saved) : JSON.parse(JSON.stringify(DEFAULT_AGENTS));
+  return ensureAppearances(raw);
 }
 
 function saveAgents() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(agents));
+}
+
+// Draws a custom human character with their exact skin, hair, eyes, and outfit
+function drawHuman(ctx, x, y, ap, walking, bob, scale = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  const legSwing = walking ? Math.sin(bob * 1.4) * 3.5 : 0;
+  const bounce = walking ? Math.abs(Math.sin(bob)) * -2 : 0;
+
+  // Shadow
+  ctx.fillStyle = "rgba(0,0,0,0.38)";
+  ctx.beginPath();
+  ctx.ellipse(0, 20, 11, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Legs
+  ctx.fillStyle = ap.pantsColor;
+  ctx.fillRect(-6, 8 + legSwing * 0.5, 5, 11);
+  ctx.fillRect(1, 8 - legSwing * 0.5, 5, 11);
+
+  // Torso / Outfit
+  ctx.fillStyle = ap.outfitColor;
+  ctx.beginPath();
+  ctx.roundRect(-9, -4 + bounce, 18, 14, 4);
+  ctx.fill();
+
+  // Collar / shirt detail
+  ctx.fillStyle = "rgba(255,255,255,0.22)";
+  ctx.fillRect(-3, -4 + bounce, 6, 4);
+
+  // Arms
+  ctx.fillStyle = ap.skin;
+  ctx.fillRect(-12, -2 + bounce, 3.5, 9);
+  ctx.fillRect(8.5, -2 + bounce, 3.5, 9);
+
+  // Back hair layer for long / braids
+  ctx.fillStyle = ap.hairColor;
+  if (ap.hairStyle === "long") {
+    ctx.beginPath();
+    ctx.roundRect(-10.5, -20 + bounce, 21, 22, 6);
+    ctx.fill();
+  } else if (ap.hairStyle === "braids") {
+    ctx.fillRect(-11, -16 + bounce, 3.5, 18);
+    ctx.fillRect(7.5, -16 + bounce, 3.5, 18);
+  } else if (ap.hairStyle === "bun") {
+    ctx.beginPath();
+    ctx.arc(0, -25 + bounce, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Head
+  ctx.fillStyle = ap.skin;
+  ctx.beginPath();
+  ctx.arc(0, -14 + bounce, 9.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eyes (using agent's unique eye color)
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(-5, -15 + bounce, 3.2, 2.5);
+  ctx.fillRect(1.8, -15 + bounce, 3.2, 2.5);
+  ctx.fillStyle = ap.eyeColor;
+  ctx.fillRect(-4, -14.8 + bounce, 1.8, 2.1);
+  ctx.fillRect(2.8, -14.8 + bounce, 1.8, 2.1);
+
+  // Front hair styles
+  ctx.fillStyle = ap.hairColor;
+  if (ap.hairStyle === "afro" || ap.hairStyle === "curly") {
+    ctx.beginPath();
+    ctx.arc(0, -19 + bounce, 10.5, Math.PI, 0);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(-6, -21 + bounce, 4.5, 0, Math.PI * 2);
+    ctx.arc(6, -21 + bounce, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (ap.hairStyle === "bob") {
+    ctx.beginPath();
+    ctx.arc(0, -16 + bounce, 10.2, Math.PI * 0.9, Math.PI * 0.1);
+    ctx.fill();
+    ctx.fillRect(-10, -16 + bounce, 3, 10);
+    ctx.fillRect(7, -16 + bounce, 3, 10);
+  } else if (ap.hairStyle === "fade") {
+    ctx.beginPath();
+    ctx.arc(0, -17.5 + bounce, 9.2, Math.PI, 0);
+    ctx.fill();
+  } else if (ap.hairStyle === "sidepart") {
+    ctx.beginPath();
+    ctx.arc(0, -16.5 + bounce, 9.6, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(-9, -19 + bounce, 12, 4);
+  } else {
+    ctx.beginPath();
+    ctx.arc(0, -16.5 + bounce, 9.6, Math.PI, 0);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawDrawerAvatar(ap) {
+  const ctx = drawerAvatarCanvas.getContext("2d");
+  ctx.clearRect(0, 0, 48, 48);
+  drawHuman(ctx, 24, 34, ap, false, 0, 1.05);
 }
 
 function buildSkyrise() {
@@ -58,7 +208,7 @@ function buildSkyrise() {
 
     const header = document.createElement("div");
     header.className = "floor-header";
-    header.innerHTML = `<span>Floor ${f + 1} • Cutaway Office</span><span>${slice.length}/${CUBICLES_PER_FLOOR} Occupied</span>`;
+    header.innerHTML = `<span>Floor ${f + 1} • Skyscraper Suite</span><span>${slice.length}/${CUBICLES_PER_FLOOR} Occupied</span>`;
     card.appendChild(header);
 
     const canvas = document.createElement("canvas");
@@ -84,12 +234,9 @@ function buildSkyrise() {
 
     canvas.addEventListener("click", (e) => {
       const rect = canvas.getBoundingClientRect();
-      const scaleX = FLOOR_W / rect.width;
-      const scaleY = FLOOR_H / rect.height;
-      const cx = (e.clientX - rect.left) * scaleX;
-      const cy = (e.clientY - rect.top) * scaleY;
+      const cx = (e.clientX - rect.left) * (FLOOR_W / rect.width);
+      const cy = (e.clientY - rect.top) * (FLOOR_H / rect.height);
 
-      // 1. Check if user tapped a walking agent
       for (const ent of entities) {
         if (Math.hypot(cx - ent.x, cy - ent.y) < 30) {
           openDrawer(ent.agent, "computer");
@@ -97,27 +244,23 @@ function buildSkyrise() {
         }
       }
 
-      // 2. Check if user tapped a cubicle desk
       for (let i = 0; i < CUBICLE_SLOTS.length; i++) {
         const s = CUBICLE_SLOTS[i];
         if (cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h) {
-          if (slice[i]) {
-            openDrawer(slice[i], "computer");
-          } else {
-            openDrawer(null, "settings");
-          }
+          if (slice[i]) openDrawer(slice[i], "computer");
+          else openDrawer(null, "settings");
           return;
         }
       }
     });
 
     skyriseEl.appendChild(card);
-    floorSimulations.push({ canvas, ctx: canvas.getContext("2d"), entities, floorAgents: slice });
+    floorSimulations.push({ canvas, ctx: canvas.getContext("2d"), entities, floorNum: f + 1 });
   }
 
   const roof = document.createElement("div");
   roof.className = "roof-banner";
-  roof.textContent = "▲ AGENT SKYRISE HQ • LIVE CITY SIM ▲";
+  roof.textContent = "▲ AGENT SKYRISE HQ • PANORAMIC CITY VIEW ▲";
   skyriseEl.appendChild(roof);
 
   floorCountEl.textContent = totalFloors;
@@ -126,92 +269,140 @@ function buildSkyrise() {
   animate();
 }
 
+function drawSkylineWindows(ctx, time, floorNum) {
+  // Twilight / Night Sky Gradient
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, WINDOW_H);
+  skyGrad.addColorStop(0, "#0b1026");
+  skyGrad.addColorStop(0.6, "#1f1d4a");
+  skyGrad.addColorStop(1, "#4c2a6b");
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, FLOOR_W, WINDOW_H);
+
+  // Subtle stars
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  for (let i = 0; i < 16; i++) {
+    const sx = ((i * 53 + floorNum * 19) % FLOOR_W);
+    const sy = 6 + ((i * 17) % 24);
+    ctx.fillRect(sx, sy, 1.5, 1.5);
+  }
+
+  // Distant skyscraper silhouettes & lit windows
+  SKYLINE_BUILDERS.forEach((b, idx) => {
+    const topY = WINDOW_H - b.h;
+    ctx.fillStyle = "#0e152b";
+    ctx.fillRect(b.x, topY, b.w, b.h);
+
+    for (let wy = topY + 6; wy < WINDOW_H - 6; wy += 9) {
+      for (let wx = b.x + 5; wx < b.x + b.w - 6; wx += 8) {
+        const lit = Math.sin(idx * 13 + wx * 3 + wy * 7 + Math.floor(time / 4000)) > 0.15;
+        if (lit) {
+          ctx.fillStyle = (wx + wy) % 3 === 0 ? "rgba(56, 189, 248, 0.7)" : "rgba(253, 224, 71, 0.65)";
+          ctx.fillRect(wx, wy, 4, 4);
+        }
+      }
+    }
+  });
+
+  // Floor-to-ceiling window frame mullions
+  ctx.strokeStyle = "#33446e";
+  ctx.lineWidth = 4;
+  for (let x = 0; x <= FLOOR_W; x += 90) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, WINDOW_H);
+    ctx.stroke();
+  }
+
+  // Glass diagonal sheen
+  ctx.fillStyle = "rgba(255,255,255,0.06)";
+  ctx.beginPath();
+  ctx.moveTo(40, 0); ctx.lineTo(120, 0); ctx.lineTo(60, WINDOW_H); ctx.lineTo(0, WINDOW_H);
+  ctx.fill();
+
+  // Window sill divider
+  ctx.fillStyle = "#26355a";
+  ctx.fillRect(0, WINDOW_H - 4, FLOOR_W, 6);
+}
+
 function drawFloor(sim, time) {
-  const { ctx, entities } = sim;
+  const { ctx, entities, floorNum } = sim;
 
-  // Floor base & architectural grid
+  // 1. Panoramic Windows View
+  drawSkylineWindows(ctx, time, floorNum);
+
+  // 2. Office Floor Base
   ctx.fillStyle = "#161d30";
-  ctx.fillRect(0, 0, FLOOR_W, FLOOR_H);
+  ctx.fillRect(0, WINDOW_H, FLOOR_W, FLOOR_H - WINDOW_H);
 
-  // Subtle tile grid (Sims cutaway floor)
   ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
   ctx.lineWidth = 1;
   for (let gx = 0; gx < FLOOR_W; gx += 30) {
-    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, FLOOR_H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(gx, WINDOW_H); ctx.lineTo(gx, FLOOR_H); ctx.stroke();
   }
-  for (let gy = 0; gy < FLOOR_H; gy += 30) {
+  for (let gy = WINDOW_H; gy < FLOOR_H; gy += 30) {
     ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(FLOOR_W, gy); ctx.stroke();
   }
 
   // Central neon walkway carpet
   ctx.fillStyle = "#1f2942";
-  ctx.fillRect(0, 128, FLOOR_W, 44);
+  ctx.fillRect(0, WINDOW_H + 116, FLOOR_W, 42);
   ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
-  ctx.strokeRect(0, 128, FLOOR_W, 44);
+  ctx.strokeRect(0, WINDOW_H + 116, FLOOR_W, 42);
 
-  // Right-side Lounge / Coffee Bar area
+  // Break Lounge
   ctx.fillStyle = "#1c243b";
-  ctx.fillRect(452, 22, 244, 256);
+  ctx.fillRect(452, WINDOW_H + 14, 244, 246);
   ctx.strokeStyle = "#33446e";
   ctx.lineWidth = 2;
-  ctx.strokeRect(452, 22, 244, 256);
+  ctx.strokeRect(452, WINDOW_H + 14, 244, 246);
 
-  // Coffee counter
   ctx.fillStyle = "#5c4033";
-  ctx.fillRect(620, 48, 52, 110);
+  ctx.fillRect(620, WINDOW_H + 40, 52, 108);
   ctx.fillStyle = "#0f172a";
-  ctx.fillRect(634, 66, 24, 28); // espresso machine
+  ctx.fillRect(634, WINDOW_H + 58, 24, 26);
+
   ctx.fillStyle = "#ff4fa3";
   ctx.font = "bold 11px sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("BREAK LOUNGE", 550, 44);
+  ctx.fillText("BREAK LOUNGE", 550, WINDOW_H + 36);
 
-  // Lounge Sofa
   ctx.fillStyle = "#3b2f63";
-  ctx.fillRect(500, 210, 110, 40);
+  ctx.fillRect(500, WINDOW_H + 198, 110, 38);
   ctx.fillStyle = "#4f3e82";
-  ctx.fillRect(500, 238, 110, 14);
+  ctx.fillRect(500, WINDOW_H + 224, 110, 14);
 
-  // Draw 4 Cubicles
+  // Cubicles
   CUBICLE_SLOTS.forEach((s, i) => {
     const ent = entities[i];
-
-    // Cubicle carpet
     ctx.fillStyle = ent ? "#1e2a47" : "rgba(15, 22, 41, 0.65)";
     ctx.fillRect(s.x, s.y, s.w, s.h);
-
-    // Partition walls
     ctx.strokeStyle = ent ? "#3d5285" : "#2b3859";
     ctx.lineWidth = 3;
     ctx.strokeRect(s.x, s.y, s.w, s.h);
 
-    // Desk
     ctx.fillStyle = "#6e523f";
-    ctx.fillRect(s.x + 28, s.deskY, 134, 26);
+    ctx.fillRect(s.x + 28, s.deskY, 134, 24);
 
-    // Glowing Computer Monitor on Desk
     const status = ent ? ent.agent.status : "empty";
     let glowColor = "#334155";
     if (status === "working") glowColor = "#22c55e";
     if (status === "calling_tool") glowColor = "#38bdf8";
 
     ctx.fillStyle = "#070b14";
-    ctx.fillRect(s.x + 70, s.deskY + 4, 50, 16);
+    ctx.fillRect(s.x + 70, s.deskY + 4, 50, 15);
     ctx.strokeStyle = glowColor;
     ctx.lineWidth = 2;
-    ctx.strokeRect(s.x + 70, s.deskY + 4, 50, 16);
+    ctx.strokeRect(s.x + 70, s.deskY + 4, 50, 15);
 
-    // Animated screen pulse
     if (status === "working" || status === "calling_tool") {
       ctx.fillStyle = glowColor;
       const barW = 14 + Math.sin(time * 0.008 + i) * 14;
-      ctx.fillRect(s.x + 76, s.deskY + 10, barW, 4);
+      ctx.fillRect(s.x + 76, s.deskY + 9, barW, 4);
     }
 
-    // Office chair
     ctx.fillStyle = "#0f172a";
     ctx.beginPath();
-    ctx.arc(s.seatX, s.seatY, 13, 0, Math.PI * 2);
+    ctx.arc(s.seatX, s.seatY, 12, 0, Math.PI * 2);
     ctx.fill();
 
     if (!ent) {
@@ -222,14 +413,14 @@ function drawFloor(sim, time) {
     }
   });
 
-  // Update & draw walking agents
+  // Update & draw walking human agents
   for (const ent of entities) {
     const dx = ent.targetX - ent.x;
     const dy = ent.targetY - ent.y;
     const dist = Math.hypot(dx, dy);
 
     if (dist > 2) {
-      const speed = 1.1;
+      const speed = 1.05;
       ent.x += (dx / dist) * speed;
       ent.y += (dy / dist) * speed;
       ent.walking = true;
@@ -238,12 +429,11 @@ function drawFloor(sim, time) {
       ent.walking = false;
       ent.waitTimer -= 1;
       if (ent.waitTimer <= 0) {
-        // Decide whether to go back to desk or wander the floor/lounge
         const goToLounge = ent.agent.status === "idle" ? Math.random() < 0.75 : Math.random() < 0.3;
         if (goToLounge) {
           const p = LOUNGE_POINTS[Math.floor(Math.random() * LOUNGE_POINTS.length)];
-          ent.targetX = p.x + (Math.random() * 26 - 13);
-          ent.targetY = p.y + (Math.random() * 26 - 13);
+          ent.targetX = p.x + (Math.random() * 24 - 12);
+          ent.targetY = p.y + (Math.random() * 24 - 12);
         } else {
           ent.targetX = ent.slot.seatX;
           ent.targetY = ent.slot.seatY;
@@ -252,48 +442,29 @@ function drawFloor(sim, time) {
       }
     }
 
-    const bobY = ent.walking ? Math.sin(ent.bob) * 2.5 : 0;
-
-    // Ground shadow
-    ctx.fillStyle = "rgba(0,0,0,0.45)";
-    ctx.beginPath();
-    ctx.ellipse(ent.x, ent.y + 16, 13, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Status ring around agent (Sims plumbob-style highlight)
+    // Status glow ring under feet
     ctx.strokeStyle =
       ent.agent.status === "working" ? "#22c55e" :
       ent.agent.status === "calling_tool" ? "#38bdf8" : "#94a3b8";
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(ent.x, ent.y + bobY, 17, 0, Math.PI * 2);
+    ctx.ellipse(ent.x, ent.y + 18, 13, 5, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Agent avatar circle
-    ctx.fillStyle = "#16213d";
-    ctx.beginPath();
-    ctx.arc(ent.x, ent.y + bobY, 15, 0, Math.PI * 2);
-    ctx.fill();
+    drawHuman(ctx, ent.x, ent.y, ent.agent.appearance, ent.walking, ent.bob, 1);
 
-    // Emoji character
-    ctx.font = "19px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(ent.agent.emoji, ent.x, ent.y + bobY + 1);
-
-    // Floating Name Tag
+    // Name tag above head
     ctx.fillStyle = "rgba(7, 10, 19, 0.85)";
-    ctx.fillRect(ent.x - 28, ent.y + bobY - 34, 56, 15);
+    ctx.fillRect(ent.x - 28, ent.y - 44, 56, 14);
     ctx.fillStyle = "#f8fafc";
     ctx.font = "bold 10px sans-serif";
-    ctx.fillText(ent.agent.name, ent.x, ent.y + bobY - 26);
+    ctx.textAlign = "center";
+    ctx.fillText(ent.agent.name, ent.x, ent.y - 34);
   }
 }
 
 function animate(time = 0) {
-  for (const sim of floorSimulations) {
-    drawFloor(sim, time);
-  }
+  for (const sim of floorSimulations) drawFloor(sim, time);
   animFrameId = requestAnimationFrame(animate);
 }
 
@@ -306,9 +477,9 @@ function setTab(tabName) {
 }
 
 function renderComputerScreen(agent) {
-  document.getElementById("drawerEmoji").textContent = agent.emoji;
+  drawDrawerAvatar(agent.appearance);
   document.getElementById("drawerTitle").textContent = `${agent.name}'s Computer`;
-  document.getElementById("drawerSub").textContent = agent.role;
+  document.getElementById("drawerSub").textContent = `${agent.role} • ${agent.appearance.gender === "woman" ? "Woman" : "Man"}`;
   document.getElementById("monitorTitle").textContent = `${agent.name.toLowerCase()}@skyrise:~`;
 
   const badge = document.getElementById("monitorBadge");
@@ -326,15 +497,15 @@ function renderComputerScreen(agent) {
 function openDrawer(agent, defaultTab) {
   const isNew = !agent;
   activeAgentId = isNew ? null : agent.id;
+  draftAppearance = isNew ? generateAppearance() : { ...agent.appearance };
 
   tabBar.classList.toggle("hidden", isNew);
 
   if (isNew) {
-    document.getElementById("drawerEmoji").textContent = "🧠";
+    drawDrawerAvatar(draftAppearance);
     document.getElementById("drawerTitle").textContent = "Hire New Agent";
-    document.getElementById("drawerSub").textContent = "Spawns a new agent & cubicle";
+    document.getElementById("drawerSub").textContent = "Randomized human avatar ready";
     document.getElementById("agentId").value = "";
-    document.getElementById("agentEmoji").value = "🧠";
     document.getElementById("agentName").value = "";
     document.getElementById("agentRole").value = "";
     document.getElementById("agentStatus").value = "working";
@@ -345,7 +516,6 @@ function openDrawer(agent, defaultTab) {
   } else {
     renderComputerScreen(agent);
     document.getElementById("agentId").value = agent.id;
-    document.getElementById("agentEmoji").value = agent.emoji;
     document.getElementById("agentName").value = agent.name;
     document.getElementById("agentRole").value = agent.role;
     document.getElementById("agentStatus").value = agent.status;
@@ -361,6 +531,11 @@ function openDrawer(agent, defaultTab) {
 function closeDrawer() {
   drawerBackdrop.classList.add("hidden");
 }
+
+document.getElementById("randomizeLookBtn").addEventListener("click", () => {
+  draftAppearance = generateAppearance();
+  drawDrawerAvatar(draftAppearance);
+});
 
 document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => setTab(btn.dataset.tab));
@@ -399,12 +574,12 @@ agentForm.addEventListener("submit", (e) => {
   const id = document.getElementById("agentId").value;
   const payload = {
     id: id || "agent_" + Date.now(),
-    emoji: document.getElementById("agentEmoji").value.trim() || "🤖",
     name: document.getElementById("agentName").value.trim(),
     role: document.getElementById("agentRole").value.trim(),
     status: document.getElementById("agentStatus").value,
     currentTask: document.getElementById("agentTask").value.trim() || "Standby",
-    prompt: document.getElementById("agentPrompt").value.trim()
+    prompt: document.getElementById("agentPrompt").value.trim(),
+    appearance: draftAppearance || generateAppearance()
   };
 
   if (id) {
@@ -438,7 +613,7 @@ drawerBackdrop.addEventListener("click", (e) => {
 
 document.getElementById("resetBtn").addEventListener("click", () => {
   localStorage.removeItem(STORAGE_KEY);
-  agents = JSON.parse(JSON.stringify(DEFAULT_AGENTS));
+  agents = ensureAppearances(JSON.parse(JSON.stringify(DEFAULT_AGENTS)));
   buildSkyrise();
 });
 

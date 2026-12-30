@@ -38,7 +38,7 @@
       <div class="drawer-handle"></div>
       <div class="drawer-header">
         <div class="drawer-title-group">
-          <span id="drawerEmoji" class="drawer-emoji">🤖</span>
+          <canvas id="drawerAvatarCanvas" width="48" height="48" style="border-radius:50%;background:#16213d;border:2px solid #ff4fa3;"></canvas>
           <div>
             <h2 id="drawerTitle">Agent Workstation</h2>
             <div id="drawerSub" class="drawer-sub">Live Computer View</div>
@@ -89,12 +89,10 @@
         <input type="hidden" id="agentId" />
 
         <div class="form-row">
-          <label>Emoji
-            <input type="text" id="agentEmoji" maxlength="2" required />
-          </label>
           <label class="grow">Name
             <input type="text" id="agentName" required placeholder="e.g. Atlas" />
           </label>
+          <button type="button" id="randomizeLookBtn" class="icon-btn" style="width:auto;padding:0 12px;margin-top:18px;">🎲 New Look</button>
         </div>
 
         <label>Role / Title
