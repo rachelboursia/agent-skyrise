@@ -20,7 +20,7 @@
   <header class="city-header">
     <div>
       <h1 id="activeBuildingTitle">Agent City 3D</h1>
-      <p class="subtitle">Tap a building or + lot • Drag to orbit</p>
+      <p class="subtitle">Tap an agent, building, or + lot • Drag to orbit</p>
     </div>
     <div class="header-actions">
       <button id="overviewBtn" class="pill-mini-btn" title="City Overview">City View</button>
@@ -30,10 +30,8 @@
 
   <main id="canvasContainer" class="city-viewport-3d"></main>
 
-  <!-- Floating Building Switcher -->
   <div id="buildingChips" class="building-chips"></div>
 
-  <!-- Sticky Bottom Dock -->
   <nav class="bottom-dock">
     <div class="stats">
       <span><strong id="buildingCount">1</strong> Towers</span>
@@ -42,7 +40,7 @@
     <button id="hireBtn" class="primary-btn">+ Hire Agent</button>
   </nav>
 
-  <!-- Agent Computer & Cubicle Drawer -->
+  <!-- Agent Computer, Life & Edit Drawer -->
   <div id="drawerBackdrop" class="backdrop hidden">
     <div class="drawer" role="dialog" aria-modal="true">
       <div class="drawer-handle"></div>
@@ -59,7 +57,8 @@
 
       <div class="tab-bar" id="tabBar">
         <button type="button" class="tab-btn active" data-tab="computer">💻 Computer</button>
-        <button type="button" class="tab-btn" data-tab="settings">⚙️ Edit Agent</button>
+        <button type="button" class="tab-btn" data-tab="life">☕ Life</button>
+        <button type="button" class="tab-btn" data-tab="settings">⚙️ Edit</button>
       </div>
 
       <!-- TAB 1: Live Computer Screen -->
@@ -93,7 +92,49 @@
         </form>
       </div>
 
-      <!-- TAB 2: Edit / Hire Agent -->
+      <!-- TAB 2: Agent Life & Personality -->
+      <div id="tabLife" class="tab-panel hidden">
+        <div class="task-card" style="margin-bottom:10px;">
+          <div class="task-label">MOOD & ENERGY</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong id="lifeMood" style="font-size:0.95rem;">Energized</strong>
+            <span id="lifeEnergyText" style="font-size:0.8rem;color:#94a3b8;">82%</span>
+          </div>
+          <div class="progress-track">
+            <div id="lifeEnergyBar" class="progress-fill" style="width:82%"></div>
+          </div>
+        </div>
+
+        <div class="task-card" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+          <div>
+            <div class="task-label">TRAIT</div>
+            <div id="lifeTrait" style="font-size:0.86rem;font-weight:600;">—</div>
+          </div>
+          <div>
+            <div class="task-label">FAVORITE DRINK</div>
+            <div id="lifeDrink" style="font-size:0.86rem;font-weight:600;">—</div>
+          </div>
+          <div>
+            <div class="task-label">HOBBY</div>
+            <div id="lifeHobby" style="font-size:0.86rem;font-weight:600;">—</div>
+          </div>
+          <div>
+            <div class="task-label">CURRENT SPOT</div>
+            <div id="lifeSpot" style="font-size:0.86rem;font-weight:600;">—</div>
+          </div>
+        </div>
+
+        <div class="task-card">
+          <div class="task-label">ABOUT</div>
+          <div id="lifeBio" style="font-size:0.85rem;color:#e2e8f0;line-height:1.45;">—</div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+          <button type="button" id="sendBreakBtn" class="pill-mini-btn">Send to Break Room ☕</button>
+        </div>
+      </div>
+
+      <!-- TAB 3: Edit / Hire Agent -->
       <form id="agentForm" class="tab-panel hidden drawer-form">
         <input type="hidden" id="agentId" />
 
@@ -114,7 +155,7 @@
 
         <label>Status
           <select id="agentStatus">
-            <option value="idle">Idle (Walking / Lounge)</option>
+            <option value="idle">Idle (Break Room / Lounge)</option>
             <option value="working">Working (At Desk)</option>
             <option value="calling_tool">Calling Tool (Active API)</option>
           </select>
