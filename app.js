@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
 const STORAGE_KEY = "agent_city_3d_v3";
 const CUBICLES_PER_FLOOR = 4;
@@ -152,18 +155,27 @@ function createMonitorScreenTexture(status) {
   return tex;
 }
 
-function createBuildingWindowTexture() {
+function createBuildingWindowTexture(isDay = false) {
   const c = document.createElement("canvas"); c.width = 256; c.height = 512;
   const ctx = c.getContext("2d");
-  ctx.fillStyle = "#172033"; ctx.fillRect(0, 0, 256, 512);
+  ctx.fillStyle = isDay ? "#64748b" : "#172033";
+  ctx.fillRect(0, 0, 256, 512);
   for (let y = 12; y < 500; y += 22) {
     for (let x = 10; x < 246; x += 24) {
       const r = Math.random();
-      if (r > 0.35) {
-        ctx.fillStyle = r > 0.72 ? "#ffe8b6" : "#9bd4ff";
-        ctx.globalAlpha = 0.25 + Math.random() * 0.55; ctx.fillRect(x, y, 16, 12);
+      if (isDay) {
+        ctx.fillStyle = r > 0.5 ? "#bae6fd" : "#93c5fd";
+        ctx.globalAlpha = 0.55 + Math.random() * 0.35;
+        ctx.fillRect(x, y, 16, 12);
       } else {
-        ctx.fillStyle = "#0f172a"; ctx.globalAlpha = 0.85; ctx.fillRect(x, y, 16, 12);
+        if (r > 0.35) {
+          ctx.fillStyle = r > 0.72 ? "#ffe8b6" : "#9bd4ff";
+          ctx.globalAlpha = 0.25 + Math.random() * 0.55;
+          ctx.fillRect(x, y, 16, 12);
+        } else {
+          ctx.fillStyle = "#0f172a"; ctx.globalAlpha = 0.85;
+          ctx.fillRect(x, y, 16, 12);
+        }
       }
     }
   }
@@ -173,7 +185,7 @@ function createBuildingWindowTexture() {
   return tex;
 }
 
-// --- Scene & Renderer ---
+// --- Scene, Renderer & Post-Processing Bloom ---
 const container = document.getElementById("canvasContainer");
 const scene = new THREE.Scene();
 
@@ -186,8 +198,18 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.38,
+  0.55,
+  0.82
+);
+composer.addPass(bloomPass);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -198,10 +220,10 @@ controls.maxPolarAngle = Math.PI / 2 - 0.03; controls.minDistance = 6; controls.
 controls.target.set(0, 2, 0);
 controls.addEventListener("start", () => { camGoal = null; });
 
-const hemiLight = new THREE.HemisphereLight(0xdce8ff, 0x4b4252, 0.85);
+const hemiLight = new THREE.HemisphereLight(0xdce8ff, 0x4b4252, 0.9);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff0dd, 2.3);
+const sunLight = new THREE.DirectionalLight(0xfff0dd, 2.2);
 sunLight.position.set(24, 34, 22); sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(2048, 2048);
 sunLight.shadow.camera.left = -40; sunLight.shadow.camera.right = 40;
@@ -209,12 +231,58 @@ sunLight.shadow.camera.top = 40; sunLight.shadow.camera.bottom = -40;
 sunLight.shadow.bias = -0.0004;
 scene.add(sunLight);
 
+// --- Shared Environment Materials ---
+const roadTex = createRoadTexture();
+const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.85, metalness: 0.05 });
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9, metalness: 0.05 });
+const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+const backdropMats = [];
+
+const celestialDisc = new THREE.Mesh(
+  new THREE.SphereGeometry(4.2, 24, 24),
+  new THREE.MeshBasicMaterial({ color: 0xfff7d6 })
+);
+celestialDisc.position.set(36, 32, -62);
+scene.add(celestialDisc);
+
 // --- Dynamic Weather System ---
 const WEATHER_MODES = [
-  { id: "sunny",  label: "☀️ Sunny",  skyTop: "#1d4ed8", skyMid: "#60a5fa", skyBot: "#fde68a", fog: 0x93c5fd, fogDensity: 0.0045, sunColor: 0xfff7e6, sunInt: 2.8, hemiInt: 1.15, clouds: false, rain: false },
-  { id: "clear",  label: "🌙 Clear",  skyTop: "#0f1a30", skyMid: "#2b3d63", skyBot: "#d19d92", fog: 0x2b3556, fogDensity: 0.0075, sunColor: 0xc7d2fe, sunInt: 1.4, hemiInt: 0.75, clouds: false, rain: false },
-  { id: "cloudy", label: "☁️ Cloudy", skyTop: "#475569", skyMid: "#64748b", skyBot: "#cbd5e1", fog: 0x94a3b8, fogDensity: 0.011,  sunColor: 0xe2e8f0, sunInt: 1.35, hemiInt: 1.05, clouds: true,  rain: false },
-  { id: "rainy",  label: "🌧️ Rainy",  skyTop: "#1e293b", skyMid: "#334155", skyBot: "#64748b", fog: 0x334155, fogDensity: 0.014,  sunColor: 0x94a3b8, sunInt: 0.9,  hemiInt: 0.65, clouds: true,  rain: true  }
+  {
+    id: "sunny", label: "☀️ Sunny",
+    skyTop: "#1d4ed8", skyMid: "#60a5fa", skyBot: "#e0f2fe",
+    fog: 0xbfdbfe, fogDensity: 0.0042,
+    sunColor: 0xfff7e6, sunInt: 2.5, hemiInt: 1.2,
+    bloomStr: 0.25, roadRough: 0.82, roadMetal: 0.08,
+    groundColor: 0x475569, discVisible: true, discColor: 0xfff7d6,
+    isDay: true, clouds: true, cloudOpacity: 0.42, rain: false
+  },
+  {
+    id: "clear", label: "🌙 Clear",
+    skyTop: "#090f24", skyMid: "#1e293b", skyBot: "#475569",
+    fog: 0x1e293b, fogDensity: 0.0068,
+    sunColor: 0xc7d2fe, sunInt: 1.15, hemiInt: 0.65,
+    bloomStr: 0.58, roadRough: 0.65, roadMetal: 0.18,
+    groundColor: 0x1e293b, discVisible: true, discColor: 0xe2e8f0,
+    isDay: false, clouds: false, cloudOpacity: 0.0, rain: false
+  },
+  {
+    id: "cloudy", label: "☁️ Cloudy",
+    skyTop: "#475569", skyMid: "#94a3b8", skyBot: "#e2e8f0",
+    fog: 0xcbd5e1, fogDensity: 0.0095,
+    sunColor: 0xf1f5f9, sunInt: 1.35, hemiInt: 1.05,
+    bloomStr: 0.22, roadRough: 0.78, roadMetal: 0.1,
+    groundColor: 0x334155, discVisible: false, discColor: 0xf1f5f9,
+    isDay: true, clouds: true, cloudOpacity: 0.82, rain: false
+  },
+  {
+    id: "rainy", label: "🌧️ Rainy",
+    skyTop: "#0f172a", skyMid: "#334155", skyBot: "#475569",
+    fog: 0x334155, fogDensity: 0.0125,
+    sunColor: 0x94a3b8, sunInt: 0.9, hemiInt: 0.7,
+    bloomStr: 0.62, roadRough: 0.16, roadMetal: 0.65,
+    groundColor: 0x1e293b, discVisible: false, discColor: 0x94a3b8,
+    isDay: false, clouds: true, cloudOpacity: 0.9, rain: true
+  }
 ];
 let currentWeatherIdx = 0;
 
@@ -226,42 +294,51 @@ function makeSkyGradient(top, mid, bot) {
   grad.addColorStop(0.0, top);
   grad.addColorStop(0.55, mid);
   grad.addColorStop(1.0, bot);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, 512, 512);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-// 3D Cloud Layer
 const cloudsGroup = new THREE.Group();
-const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 1, transparent: true, opacity: 0.78 });
-for (let i = 0; i < 14; i++) {
+const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 1, transparent: true, opacity: 0.7 });
+for (let i = 0; i < 16; i++) {
   const puffGroup = new THREE.Group();
   for (let p = 0; p < 3; p++) {
     const puff = new THREE.Mesh(new THREE.SphereGeometry(2.6 + Math.random() * 1.8, 12, 12), cloudMat);
-    puff.position.set(p * 2.4 - 2.4, Math.random() * 0.8, Math.random() * 1.5 - 0.75);
-    puff.scale.set(1.3, 0.58, 1);
+    puff.position.set(p * 2.4 - 2.4, Math.random() * 0.7, Math.random() * 1.4 - 0.7);
+    puff.scale.set(1.4, 0.52, 1);
     puffGroup.add(puff);
   }
-  puffGroup.position.set((Math.random() - 0.5) * 90, 22 + Math.random() * 8, (Math.random() - 0.5) * 70 - 8);
+  puffGroup.position.set((Math.random() - 0.5) * 95, 22 + Math.random() * 8, (Math.random() - 0.5) * 70 - 8);
   cloudsGroup.add(puffGroup);
 }
 scene.add(cloudsGroup);
 
-// 3D Rain Particle System
-const RAIN_COUNT = 1200;
+const RAIN_COUNT = 900;
 const rainGeo = new THREE.BufferGeometry();
-const rainPos = new Float32Array(RAIN_COUNT * 3);
+const rainPositions = new Float32Array(RAIN_COUNT * 6);
 for (let i = 0; i < RAIN_COUNT; i++) {
-  rainPos[i * 3]     = (Math.random() - 0.5) * 75;
-  rainPos[i * 3 + 1] = Math.random() * 32;
-  rainPos[i * 3 + 2] = (Math.random() - 0.5) * 65;
+  const rx = (Math.random() - 0.5) * 76;
+  const ry = Math.random() * 34;
+  const rz = (Math.random() - 0.5) * 66;
+  const idx = i * 6;
+  rainPositions[idx]     = rx;
+  rainPositions[idx + 1] = ry;
+  rainPositions[idx + 2] = rz;
+  rainPositions[idx + 3] = rx - 0.16;
+  rainPositions[idx + 4] = ry - 1.35;
+  rainPositions[idx + 5] = rz;
 }
-rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
-const rainMat = new THREE.PointsMaterial({ color: 0xbae6fd, size: 0.22, transparent: true, opacity: 0.75 });
-const rainSystem = new THREE.Points(rainGeo, rainMat);
+rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPositions, 3));
+const rainSystem = new THREE.LineSegments(
+  rainGeo,
+  new THREE.LineBasicMaterial({ color: 0xcbe9ff, transparent: true, opacity: 0.45 })
+);
 scene.add(rainSystem);
+
+const dayWindowTex = createBuildingWindowTexture(true);
+const nightWindowTex = createBuildingWindowTexture(false);
 
 function applyWeather(idx) {
   currentWeatherIdx = idx % WEATHER_MODES.length;
@@ -272,8 +349,32 @@ function applyWeather(idx) {
   sunLight.color.setHex(w.sunColor);
   sunLight.intensity = w.sunInt;
   hemiLight.intensity = w.hemiInt;
+  bloomPass.strength = w.bloomStr;
+
+  roadMat.roughness = w.roadRough;
+  roadMat.metalness = w.roadMetal;
+  groundMat.color.setHex(w.groundColor);
+
+  celestialDisc.visible = w.discVisible;
+  celestialDisc.material.color.setHex(w.discColor);
+
   cloudsGroup.visible = w.clouds;
+  cloudMat.opacity = w.cloudOpacity;
   rainSystem.visible = w.rain;
+
+  backdropMats.forEach(({ mat, rx, ry }) => {
+    const tex = (w.isDay ? dayWindowTex : nightWindowTex).clone();
+    tex.needsUpdate = true;
+    tex.repeat.set(rx, ry);
+    mat.map = tex;
+    mat.color.setHex(w.isDay ? 0x94a3b8 : 0x1e293b);
+    mat.emissive.setHex(w.isDay ? 0x000000 : 0x22304c);
+    mat.emissiveMap = w.isDay ? null : tex;
+    mat.emissiveIntensity = w.isDay ? 0 : 0.95;
+    mat.roughness = w.isDay ? 0.14 : 0.28;
+    mat.metalness = w.isDay ? 0.85 : 0.55;
+    mat.needsUpdate = true;
+  });
 
   const btn = document.getElementById("weatherBtn");
   if (btn) btn.textContent = w.label;
@@ -283,53 +384,49 @@ document.getElementById("weatherBtn")?.addEventListener("click", () => {
   applyWeather(currentWeatherIdx + 1);
 });
 
-applyWeather(0);
-
-// --- Shared Materials ---
+// --- Shared Interior Materials ---
 const woodTex = createWoodTexture();
 const carpetTex = createCarpetTexture();
-const roadTex = createRoadTexture();
 const sharedSlabMat = new THREE.MeshStandardMaterial({ color: 0xe8edf2, roughness: 0.45, metalness: 0.08 });
-const sharedDarkMetal = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.3, metalness: 0.82 });
+const sharedDarkMetal = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.28, metalness: 0.85 });
 const sharedCarpetMat = new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.92 });
-const sharedWoodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.48 });
-const sharedGlassMat = new THREE.MeshPhysicalMaterial({ color: 0xdff2ff, transparent: true, opacity: 0.24, roughness: 0.06, reflectivity: 0.9 });
+const sharedWoodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.46 });
+const sharedGlassMat = new THREE.MeshPhysicalMaterial({ color: 0xdff2ff, transparent: true, opacity: 0.24, roughness: 0.06, reflectivity: 0.95 });
 const sharedPartitionMat = new THREE.MeshPhysicalMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0.58, roughness: 0.28 });
 
 // --- City Environment ---
 function createStreetLamp(x, z) {
   const g = new THREE.Group();
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.4, 8), sharedDarkMetal); pole.position.y = 1.7;
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), new THREE.MeshBasicMaterial({ color: 0xfff3c4 })); bulb.position.y = 3.45;
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), lampBulbMat); bulb.position.y = 3.45;
   g.add(pole, bulb); g.position.set(x, 0, z);
   return g;
 }
 
 function buildCityBase() {
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(130, 64), new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.92 }));
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(130, 64), groundMat);
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-  const mainAve = new THREE.Mesh(new THREE.PlaneGeometry(98, 5.2), new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.88 }));
+  const mainAve = new THREE.Mesh(new THREE.PlaneGeometry(98, 5.2), roadMat);
   mainAve.rotation.x = -Math.PI / 2; mainAve.position.set(0, 0.02, 8.6); mainAve.receiveShadow = true; scene.add(mainAve);
 
   [-20, -10, 0, 10, 20].forEach((lx) => scene.add(createStreetLamp(lx, 5.6)));
 
-  const winTex = createBuildingWindowTexture();
   const backdrop = [
     [-44, -30, 10, 32, 10], [-28, -40, 11, 42, 10], [-4, -44, 13, 48, 11],
     [22, -40, 10, 36, 10], [42, -28, 11, 29, 10], [-48, 4, 10, 22, 10], [48, 2, 10, 26, 10]
   ];
   backdrop.forEach(([x, z, w, h, d]) => {
-    const tex = winTex.clone(); tex.needsUpdate = true;
-    tex.repeat.set(Math.max(1, w / 5.5), Math.max(1, h / 11));
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshStandardMaterial({ color: 0x243047, map: tex, emissive: 0x22304c, emissiveMap: tex, emissiveIntensity: 0.85, roughness: 0.25, metalness: 0.65 })
-    );
+    const rx = Math.max(1, w / 5.5);
+    const ry = Math.max(1, h / 11);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.2, metalness: 0.8 });
+    backdropMats.push({ mat, rx, ry });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     mesh.position.set(x, h / 2, z); mesh.receiveShadow = true; scene.add(mesh);
   });
 }
 buildCityBase();
+applyWeather(0);
 
 // --- Dynamic City Builder ---
 const cityGroup = new THREE.Group();
@@ -363,55 +460,45 @@ function createOfficeChair(x, z) {
 
 function createBreakRoom(fGroup) {
   const loungeFloor = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.04, FLOOR_D - 0.6), sharedWoodMat);
-  loungeFloor.position.set(6.7, 0.265, 0); loungeFloor.receiveShadow = true;
-  fGroup.add(loungeFloor);
+  loungeFloor.position.set(6.7, 0.265, 0); loungeFloor.receiveShadow = true; fGroup.add(loungeFloor);
 
   const divider = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.5, 4.2), sharedPartitionMat);
-  divider.position.set(3.85, 1.0, -1.9);
-  fGroup.add(divider);
+  divider.position.set(3.85, 1.0, -1.9); fGroup.add(divider);
 
   const counter = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, 1.0), new THREE.MeshStandardMaterial({ color: 0x263142, roughness: 0.4 }));
-  counter.position.set(6.7, 0.78, -3.1); counter.castShadow = true; counter.receiveShadow = true;
-  fGroup.add(counter);
+  counter.position.set(6.7, 0.78, -3.1); counter.castShadow = true; counter.receiveShadow = true; fGroup.add(counter);
 
   const counterTop = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 1.08), sharedSlabMat);
-  counterTop.position.set(6.7, 1.32, -3.1);
-  fGroup.add(counterTop);
+  counterTop.position.set(6.7, 1.32, -3.1); fGroup.add(counterTop);
 
   const machine = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.52, 0.45), sharedDarkMetal);
-  machine.position.set(6.2, 1.62, -3.1);
-  fGroup.add(machine);
+  machine.position.set(6.2, 1.62, -3.1); fGroup.add(machine);
 
   [7.0, 7.25].forEach((cx) => {
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.14, 10), new THREE.MeshStandardMaterial({ color: 0xffffff }));
-    cup.position.set(cx, 1.43, -2.95);
-    fGroup.add(cup);
+    cup.position.set(cx, 1.43, -2.95); fGroup.add(cup);
   });
 
   const coolerBase = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.05, 0.45), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3 }));
   coolerBase.position.set(4.6, 0.8, -3.1);
   const waterJug = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.48, 12), new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 }));
-  waterJug.position.set(4.6, 1.56, -3.1);
-  fGroup.add(coolerBase, waterJug);
+  waterJug.position.set(4.6, 1.56, -3.1); fGroup.add(coolerBase, waterJug);
 
   const sofaMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
   const sofaSeat = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.45, 0.95), sofaMat);
   sofaSeat.position.set(6.8, 0.5, 2.0); sofaSeat.castShadow = true;
   const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.55, 0.25), sofaMat);
-  sofaBack.position.set(6.8, 0.88, 2.38); sofaBack.castShadow = true;
-  fGroup.add(sofaSeat, sofaBack);
+  sofaBack.position.set(6.8, 0.88, 2.38); sofaBack.castShadow = true; fGroup.add(sofaSeat, sofaBack);
 
   const table = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.75), sharedWoodMat);
   table.position.set(6.8, 0.62, 0.75); table.castShadow = true;
   const tLeg = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.35, 0.06), sharedDarkMetal);
-  tLeg.position.set(6.8, 0.44, 0.75);
-  fGroup.add(table, tLeg);
+  tLeg.position.set(6.8, 0.44, 0.75); fGroup.add(table, tLeg);
 
   const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.2, 0.45, 12), new THREE.MeshStandardMaterial({ color: 0xf1f5f9 }));
   pot.position.set(8.8, 0.5, 2.2);
   const foliage = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 1), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.7 }));
-  foliage.position.set(8.8, 1.05, 2.2); foliage.scale.set(1, 1.3, 1);
-  fGroup.add(pot, foliage);
+  foliage.position.set(8.8, 1.05, 2.2); foliage.scale.set(1, 1.3, 1); fGroup.add(pot, foliage);
 }
 
 function create3DHuman(ap) {
@@ -435,8 +522,7 @@ function create3DHuman(ap) {
   group.add(leftLeg, rightLeg);
 
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 8, 14), outfitMat);
-  torso.position.y = 0.84; torso.scale.set(1.06, 1, 0.76); torso.castShadow = true;
-  group.add(torso);
+  torso.position.y = 0.84; torso.scale.set(1.06, 1, 0.76); torso.castShadow = true; group.add(torso);
 
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.215, 20, 20), skinMat);
   head.position.y = 1.38; head.castShadow = true; group.add(head);
@@ -564,7 +650,7 @@ function buildCity() {
     interactiveMeshes.push(roofSlab);
     bGroup.add(roofSlab);
 
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_W + 0.48, 0.06, FLOOR_D + 0.48), new THREE.MeshBasicMaterial({ color: b.color }));
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_W + 0.48, 0.08, FLOOR_D + 0.48), new THREE.MeshBasicMaterial({ color: b.color }));
     trim.position.y = roofY + 0.04; bGroup.add(trim);
 
     cityGroup.add(bGroup);
@@ -696,24 +782,34 @@ function animate() {
     }
   }
 
-  // Animate Weather
   if (cloudsGroup.visible) {
     cloudsGroup.children.forEach((c) => {
-      c.position.x += 0.018;
-      if (c.position.x > 52) c.position.x = -52;
+      c.position.x += 0.022;
+      if (c.position.x > 54) c.position.x = -54;
     });
   }
   if (rainSystem.visible) {
     const pos = rainSystem.geometry.attributes.position.array;
     for (let i = 0; i < RAIN_COUNT; i++) {
-      pos[i * 3 + 1] -= 0.45;
-      if (pos[i * 3 + 1] < 0) pos[i * 3 + 1] = 32;
+      const idx = i * 6;
+      pos[idx + 1] -= 0.75;
+      pos[idx + 4] -= 0.75;
+      pos[idx]     -= 0.08;
+      pos[idx + 3] -= 0.08;
+      if (pos[idx + 1] < 0) {
+        const rx = (Math.random() - 0.5) * 76;
+        const ry = 32 + Math.random() * 4;
+        pos[idx]     = rx;
+        pos[idx + 1] = ry;
+        pos[idx + 3] = rx - 0.16;
+        pos[idx + 4] = ry - 1.35;
+      }
     }
     rainSystem.geometry.attributes.position.needsUpdate = true;
   }
 
   controls.update();
-  renderer.render(scene, camera);
+  composer.render();
 }
 animate();
 
@@ -721,6 +817,7 @@ window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
 });
 
 // --- Modals & Forms ---
