@@ -5,23 +5,39 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Agent Skyrise</title>
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#0b0f19" />
+  <meta name="theme-color" content="#070a13" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <div class="skyline-bg" aria-hidden="true">
+    <div class="stars"></div>
+    <div class="bg-buildings">
+      <span class="bg-b b1"></span>
+      <span class="bg-b b2"></span>
+      <span class="bg-b b3"></span>
+      <span class="bg-b b4"></span>
+      <span class="bg-b b5"></span>
+      <span class="bg-b b6"></span>
+    </div>
+  </div>
+
   <header class="city-header">
     <div>
       <h1>Agent Skyrise</h1>
-      <p class="subtitle">Tap a cubicle to inspect or edit</p>
+      <p class="subtitle">Tap any cubicle to view their computer</p>
     </div>
     <button id="resetBtn" class="icon-btn" title="Reset Tower">↺</button>
   </header>
 
   <main class="city-viewport">
-    <div id="skyrise" class="skyrise">
-      <!-- Roof & Floors injected by app.js -->
+    <div class="tower-wrapper">
+      <div id="skyrise" class="skyrise">
+        <!-- Roof & Floors injected by app.js -->
+      </div>
     </div>
-    <div class="ground"></div>
+    <div class="street">
+      <div class="street-line"></div>
+    </div>
   </main>
 
   <!-- Sticky Bottom Dock -->
@@ -33,16 +49,60 @@
     <button id="hireBtn" class="primary-btn">+ Hire Agent</button>
   </nav>
 
-  <!-- Slide-Up Bottom Sheet Modal -->
+  <!-- Agent Computer & Cubicle Drawer -->
   <div id="drawerBackdrop" class="backdrop hidden">
     <div class="drawer" role="dialog" aria-modal="true">
       <div class="drawer-handle"></div>
       <div class="drawer-header">
-        <h2 id="drawerTitle">Agent Details</h2>
+        <div class="drawer-title-group">
+          <span id="drawerEmoji" class="drawer-emoji">🤖</span>
+          <div>
+            <h2 id="drawerTitle">Agent Workstation</h2>
+            <div id="drawerSub" class="drawer-sub">Live Computer View</div>
+          </div>
+        </div>
         <button id="closeDrawerBtn" class="icon-btn">✕</button>
       </div>
 
-      <form id="agentForm" class="drawer-form">
+      <div class="tab-bar" id="tabBar">
+        <button type="button" class="tab-btn active" data-tab="computer">💻 Computer</button>
+        <button type="button" class="tab-btn" data-tab="settings">⚙️ Edit Agent</button>
+      </div>
+
+      <!-- TAB 1: Live Computer Screen -->
+      <div id="tabComputer" class="tab-panel">
+        <div class="monitor-frame">
+          <div class="monitor-topbar">
+            <div class="window-dots">
+              <span class="dot red"></span>
+              <span class="dot yellow"></span>
+              <span class="dot green"></span>
+            </div>
+            <span id="monitorTitle" class="monitor-title">agent@skyrise:~</span>
+            <span id="monitorBadge" class="status-pill working">working</span>
+          </div>
+
+          <div class="monitor-screen">
+            <div class="task-card">
+              <div class="task-label">CURRENT TASK</div>
+              <div id="screenTask" class="task-name">—</div>
+              <div class="progress-track">
+                <div id="screenProgress" class="progress-fill" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <div class="terminal-window" id="screenTerminal"></div>
+          </div>
+        </div>
+
+        <form id="taskForm" class="quick-task-form">
+          <input type="text" id="newTaskInput" placeholder="Assign a new task to this agent..." required />
+          <button type="submit" class="primary-btn">Run</button>
+        </form>
+      </div>
+
+      <!-- TAB 2: Edit / Hire Agent -->
+      <form id="agentForm" class="tab-panel hidden drawer-form">
         <input type="hidden" id="agentId" />
 
         <div class="form-row">
@@ -66,14 +126,13 @@
           </select>
         </label>
 
+        <label>Current Task
+          <input type="text" id="agentTask" placeholder="What are they working on?" />
+        </label>
+
         <label>System Prompt (Instructions)
           <textarea id="agentPrompt" rows="3" placeholder="Tell this agent how to behave..."></textarea>
         </label>
-
-        <div class="log-box">
-          <div class="log-title">Recent Activity</div>
-          <div id="agentLogs" class="log-entries"></div>
-        </div>
 
         <div class="drawer-actions">
           <button type="button" id="deleteBtn" class="danger-btn">Remove</button>
