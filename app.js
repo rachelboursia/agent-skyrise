@@ -4,7 +4,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const STORAGE_KEY = "agent_city_3d_v3";
 const CUBICLES_PER_FLOOR = 4;
-const FLOOR_W = 19.6; // Expanded to fit the Break Room on the right!
+const FLOOR_W = 19.6;
 const FLOOR_D = 8.8;
 const FLOOR_H = 3.45;
 
@@ -177,19 +177,6 @@ function createBuildingWindowTexture() {
 const container = document.getElementById("canvasContainer");
 const scene = new THREE.Scene();
 
-function createSkyTexture() {
-  const c = document.createElement("canvas"); c.width = 512; c.height = 512;
-  const ctx = c.getContext("2d");
-  const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, "#101a30"); grad.addColorStop(0.45, "#2b3d63");
-  grad.addColorStop(0.75, "#6c6c94"); grad.addColorStop(0.92, "#d19d92"); grad.addColorStop(1.0, "#f5cfb8");
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, 512, 512);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-scene.background = createSkyTexture();
-scene.fog = new THREE.FogExp2(0x3a4361, 0.008);
-
 const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 280);
 camera.position.set(17.5, 9.8, 21);
 
@@ -211,7 +198,9 @@ controls.maxPolarAngle = Math.PI / 2 - 0.03; controls.minDistance = 6; controls.
 controls.target.set(0, 2, 0);
 controls.addEventListener("start", () => { camGoal = null; });
 
-scene.add(new THREE.HemisphereLight(0xdce8ff, 0x4b4252, 0.85));
+const hemiLight = new THREE.HemisphereLight(0xdce8ff, 0x4b4252, 0.85);
+scene.add(hemiLight);
+
 const sunLight = new THREE.DirectionalLight(0xfff0dd, 2.3);
 sunLight.position.set(24, 34, 22); sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(2048, 2048);
@@ -219,6 +208,82 @@ sunLight.shadow.camera.left = -40; sunLight.shadow.camera.right = 40;
 sunLight.shadow.camera.top = 40; sunLight.shadow.camera.bottom = -40;
 sunLight.shadow.bias = -0.0004;
 scene.add(sunLight);
+
+// --- Dynamic Weather System ---
+const WEATHER_MODES = [
+  { id: "sunny",  label: "☀️ Sunny",  skyTop: "#1d4ed8", skyMid: "#60a5fa", skyBot: "#fde68a", fog: 0x93c5fd, fogDensity: 0.0045, sunColor: 0xfff7e6, sunInt: 2.8, hemiInt: 1.15, clouds: false, rain: false },
+  { id: "clear",  label: "🌙 Clear",  skyTop: "#0f1a30", skyMid: "#2b3d63", skyBot: "#d19d92", fog: 0x2b3556, fogDensity: 0.0075, sunColor: 0xc7d2fe, sunInt: 1.4, hemiInt: 0.75, clouds: false, rain: false },
+  { id: "cloudy", label: "☁️ Cloudy", skyTop: "#475569", skyMid: "#64748b", skyBot: "#cbd5e1", fog: 0x94a3b8, fogDensity: 0.011,  sunColor: 0xe2e8f0, sunInt: 1.35, hemiInt: 1.05, clouds: true,  rain: false },
+  { id: "rainy",  label: "🌧️ Rainy",  skyTop: "#1e293b", skyMid: "#334155", skyBot: "#64748b", fog: 0x334155, fogDensity: 0.014,  sunColor: 0x94a3b8, sunInt: 0.9,  hemiInt: 0.65, clouds: true,  rain: true  }
+];
+let currentWeatherIdx = 0;
+
+function makeSkyGradient(top, mid, bot) {
+  const c = document.createElement("canvas");
+  c.width = 512; c.height = 512;
+  const ctx = c.getContext("2d");
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0.0, top);
+  grad.addColorStop(0.55, mid);
+  grad.addColorStop(1.0, bot);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// 3D Cloud Layer
+const cloudsGroup = new THREE.Group();
+const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 1, transparent: true, opacity: 0.78 });
+for (let i = 0; i < 14; i++) {
+  const puffGroup = new THREE.Group();
+  for (let p = 0; p < 3; p++) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(2.6 + Math.random() * 1.8, 12, 12), cloudMat);
+    puff.position.set(p * 2.4 - 2.4, Math.random() * 0.8, Math.random() * 1.5 - 0.75);
+    puff.scale.set(1.3, 0.58, 1);
+    puffGroup.add(puff);
+  }
+  puffGroup.position.set((Math.random() - 0.5) * 90, 22 + Math.random() * 8, (Math.random() - 0.5) * 70 - 8);
+  cloudsGroup.add(puffGroup);
+}
+scene.add(cloudsGroup);
+
+// 3D Rain Particle System
+const RAIN_COUNT = 1200;
+const rainGeo = new THREE.BufferGeometry();
+const rainPos = new Float32Array(RAIN_COUNT * 3);
+for (let i = 0; i < RAIN_COUNT; i++) {
+  rainPos[i * 3]     = (Math.random() - 0.5) * 75;
+  rainPos[i * 3 + 1] = Math.random() * 32;
+  rainPos[i * 3 + 2] = (Math.random() - 0.5) * 65;
+}
+rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
+const rainMat = new THREE.PointsMaterial({ color: 0xbae6fd, size: 0.22, transparent: true, opacity: 0.75 });
+const rainSystem = new THREE.Points(rainGeo, rainMat);
+scene.add(rainSystem);
+
+function applyWeather(idx) {
+  currentWeatherIdx = idx % WEATHER_MODES.length;
+  const w = WEATHER_MODES[currentWeatherIdx];
+
+  scene.background = makeSkyGradient(w.skyTop, w.skyMid, w.skyBot);
+  scene.fog = new THREE.FogExp2(w.fog, w.fogDensity);
+  sunLight.color.setHex(w.sunColor);
+  sunLight.intensity = w.sunInt;
+  hemiLight.intensity = w.hemiInt;
+  cloudsGroup.visible = w.clouds;
+  rainSystem.visible = w.rain;
+
+  const btn = document.getElementById("weatherBtn");
+  if (btn) btn.textContent = w.label;
+}
+
+document.getElementById("weatherBtn")?.addEventListener("click", () => {
+  applyWeather(currentWeatherIdx + 1);
+});
+
+applyWeather(0);
 
 // --- Shared Materials ---
 const woodTex = createWoodTexture();
@@ -273,7 +338,6 @@ scene.add(cityGroup);
 let interactiveMeshes = [];
 let agentEntities = [];
 
-// 4 cubicles shifted left so the Break Room sits cleanly on the right side
 const CUBICLE_OFFSETS = [
   { x: -7.1, z: -1.75, deskZ: -2.95 },
   { x: -4.1, z: -1.75, deskZ: -2.95 },
@@ -298,17 +362,14 @@ function createOfficeChair(x, z) {
 }
 
 function createBreakRoom(fGroup) {
-  // Warm wood accent floor under the Break Lounge
   const loungeFloor = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.04, FLOOR_D - 0.6), sharedWoodMat);
   loungeFloor.position.set(6.7, 0.265, 0); loungeFloor.receiveShadow = true;
   fGroup.add(loungeFloor);
 
-  // Subtle frosted divider between cubicles and Break Room
   const divider = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.5, 4.2), sharedPartitionMat);
   divider.position.set(3.85, 1.0, -1.9);
   fGroup.add(divider);
 
-  // Coffee / Espresso Counter along back wall
   const counter = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, 1.0), new THREE.MeshStandardMaterial({ color: 0x263142, roughness: 0.4 }));
   counter.position.set(6.7, 0.78, -3.1); counter.castShadow = true; counter.receiveShadow = true;
   fGroup.add(counter);
@@ -317,26 +378,22 @@ function createBreakRoom(fGroup) {
   counterTop.position.set(6.7, 1.32, -3.1);
   fGroup.add(counterTop);
 
-  // Espresso Machine
   const machine = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.52, 0.45), sharedDarkMetal);
   machine.position.set(6.2, 1.62, -3.1);
   fGroup.add(machine);
 
-  // Coffee cups
   [7.0, 7.25].forEach((cx) => {
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.14, 10), new THREE.MeshStandardMaterial({ color: 0xffffff }));
     cup.position.set(cx, 1.43, -2.95);
     fGroup.add(cup);
   });
 
-  // Water Cooler
   const coolerBase = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.05, 0.45), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3 }));
   coolerBase.position.set(4.6, 0.8, -3.1);
   const waterJug = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.48, 12), new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 }));
   waterJug.position.set(4.6, 1.56, -3.1);
   fGroup.add(coolerBase, waterJug);
 
-  // Lounge Sofa
   const sofaMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
   const sofaSeat = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.45, 0.95), sofaMat);
   sofaSeat.position.set(6.8, 0.5, 2.0); sofaSeat.castShadow = true;
@@ -344,14 +401,12 @@ function createBreakRoom(fGroup) {
   sofaBack.position.set(6.8, 0.88, 2.38); sofaBack.castShadow = true;
   fGroup.add(sofaSeat, sofaBack);
 
-  // Coffee Table
   const table = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.75), sharedWoodMat);
   table.position.set(6.8, 0.62, 0.75); table.castShadow = true;
   const tLeg = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.35, 0.06), sharedDarkMetal);
   tLeg.position.set(6.8, 0.44, 0.75);
   fGroup.add(table, tLeg);
 
-  // Potted Plant
   const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.2, 0.45, 12), new THREE.MeshStandardMaterial({ color: 0xf1f5f9 }));
   pot.position.set(8.8, 0.5, 2.2);
   const foliage = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 1), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.7 }));
@@ -435,7 +490,6 @@ function buildCity() {
       const carpet = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_W - 0.5, 0.03, FLOOR_D - 0.5), sharedCarpetMat);
       carpet.position.y = 0.255; carpet.receiveShadow = true; fGroup.add(carpet);
 
-      // Panoramic back glass + mullions
       const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR_W, FLOOR_H), sharedGlassMat);
       backGlass.position.set(0, FLOOR_H / 2, -FLOOR_D / 2); fGroup.add(backGlass);
       for (let mx = -FLOOR_W / 2; mx <= FLOOR_W / 2; mx += 3.9) {
@@ -448,7 +502,6 @@ function buildCity() {
         const col = new THREE.Mesh(colGeo, sharedDarkMetal); col.position.set(cx, FLOOR_H / 2, cz); col.castShadow = true; fGroup.add(col);
       });
 
-      // Add furnished Break Room on the right side of every floor!
       createBreakRoom(fGroup);
 
       const slice = bAgents.slice(f * CUBICLES_PER_FLOOR, (f + 1) * CUBICLES_PER_FLOOR);
@@ -642,6 +695,23 @@ function animate() {
       }
     }
   }
+
+  // Animate Weather
+  if (cloudsGroup.visible) {
+    cloudsGroup.children.forEach((c) => {
+      c.position.x += 0.018;
+      if (c.position.x > 52) c.position.x = -52;
+    });
+  }
+  if (rainSystem.visible) {
+    const pos = rainSystem.geometry.attributes.position.array;
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      pos[i * 3 + 1] -= 0.45;
+      if (pos[i * 3 + 1] < 0) pos[i * 3 + 1] = 32;
+    }
+    rainSystem.geometry.attributes.position.needsUpdate = true;
+  }
+
   controls.update();
   renderer.render(scene, camera);
 }
