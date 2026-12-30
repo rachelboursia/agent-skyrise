@@ -9,34 +9,17 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="skyline-bg" aria-hidden="true">
-    <div class="stars"></div>
-    <div class="bg-buildings">
-      <span class="bg-b b1"></span>
-      <span class="bg-b b2"></span>
-      <span class="bg-b b3"></span>
-      <span class="bg-b b4"></span>
-      <span class="bg-b b5"></span>
-      <span class="bg-b b6"></span>
-    </div>
-  </div>
-
   <header class="city-header">
     <div>
       <h1>Agent Skyrise</h1>
-      <p class="subtitle">Tap any cubicle to view their computer</p>
+      <p class="subtitle">Live Simulation • Tap an agent or cubicle</p>
     </div>
     <button id="resetBtn" class="icon-btn" title="Reset Tower">↺</button>
   </header>
 
   <main class="city-viewport">
-    <div class="tower-wrapper">
-      <div id="skyrise" class="skyrise">
-        <!-- Roof & Floors injected by app.js -->
-      </div>
-    </div>
-    <div class="street">
-      <div class="street-line"></div>
+    <div id="skyrise" class="skyrise">
+      <!-- Live animated cutaway floors injected by app.js -->
     </div>
   </main>
 
@@ -120,9 +103,9 @@
 
         <label>Status
           <select id="agentStatus">
-            <option value="idle">Idle</option>
-            <option value="working">Working</option>
-            <option value="calling_tool">Calling Tool</option>
+            <option value="idle">Idle (Walking / Coffee)</option>
+            <option value="working">Working (At Desk)</option>
+            <option value="calling_tool">Calling Tool (Active API)</option>
           </select>
         </label>
 
