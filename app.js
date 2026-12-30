@@ -185,6 +185,32 @@ function createBuildingWindowTexture(isDay = false) {
   return tex;
 }
 
+// Procedural Hair Strand Texture
+function createHairTexture(hexColor) {
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext("2d");
+  const base = new THREE.Color(hexColor);
+  ctx.fillStyle = `#${base.getHexString()}`;
+  ctx.fillRect(0, 0, 128, 128);
+
+  for (let i = 0; i < 180; i++) {
+    const x = Math.random() * 128;
+    const isHighlight = Math.random() > 0.55;
+    ctx.strokeStyle = isHighlight ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.28)";
+    ctx.lineWidth = 1 + Math.random() * 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x - 4, 42, x + 4, 84, x, 128);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  return tex;
+}
+
 // --- Scene, Renderer & Post-Processing Bloom ---
 const container = document.getElementById("canvasContainer");
 const scene = new THREE.Scene();
@@ -205,9 +231,9 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.38,
+  0.25,
   0.55,
-  0.82
+  0.88
 );
 composer.addPass(bloomPass);
 
@@ -245,14 +271,14 @@ const celestialDisc = new THREE.Mesh(
 celestialDisc.position.set(36, 32, -62);
 scene.add(celestialDisc);
 
-// --- Dynamic Weather System ---
+// --- Dynamic Weather System (balanced bloom) ---
 const WEATHER_MODES = [
   {
     id: "sunny", label: "☀️ Sunny",
     skyTop: "#1d4ed8", skyMid: "#60a5fa", skyBot: "#e0f2fe",
     fog: 0xbfdbfe, fogDensity: 0.0042,
     sunColor: 0xfff7e6, sunInt: 2.5, hemiInt: 1.2,
-    bloomStr: 0.25, roadRough: 0.82, roadMetal: 0.08,
+    bloomStr: 0.22, roadRough: 0.82, roadMetal: 0.08,
     groundColor: 0x475569, discVisible: true, discColor: 0xfff7d6,
     isDay: true, clouds: true, cloudOpacity: 0.42, rain: false
   },
@@ -261,7 +287,7 @@ const WEATHER_MODES = [
     skyTop: "#090f24", skyMid: "#1e293b", skyBot: "#475569",
     fog: 0x1e293b, fogDensity: 0.0068,
     sunColor: 0xc7d2fe, sunInt: 1.15, hemiInt: 0.65,
-    bloomStr: 0.58, roadRough: 0.65, roadMetal: 0.18,
+    bloomStr: 0.28, roadRough: 0.65, roadMetal: 0.18,
     groundColor: 0x1e293b, discVisible: true, discColor: 0xe2e8f0,
     isDay: false, clouds: false, cloudOpacity: 0.0, rain: false
   },
@@ -270,7 +296,7 @@ const WEATHER_MODES = [
     skyTop: "#475569", skyMid: "#94a3b8", skyBot: "#e2e8f0",
     fog: 0xcbd5e1, fogDensity: 0.0095,
     sunColor: 0xf1f5f9, sunInt: 1.35, hemiInt: 1.05,
-    bloomStr: 0.22, roadRough: 0.78, roadMetal: 0.1,
+    bloomStr: 0.18, roadRough: 0.78, roadMetal: 0.1,
     groundColor: 0x334155, discVisible: false, discColor: 0xf1f5f9,
     isDay: true, clouds: true, cloudOpacity: 0.82, rain: false
   },
@@ -279,7 +305,7 @@ const WEATHER_MODES = [
     skyTop: "#0f172a", skyMid: "#334155", skyBot: "#475569",
     fog: 0x334155, fogDensity: 0.0125,
     sunColor: 0x94a3b8, sunInt: 0.9, hemiInt: 0.7,
-    bloomStr: 0.62, roadRough: 0.16, roadMetal: 0.65,
+    bloomStr: 0.22, roadRough: 0.16, roadMetal: 0.65,
     groundColor: 0x1e293b, discVisible: false, discColor: 0x94a3b8,
     isDay: false, clouds: true, cloudOpacity: 0.9, rain: true
   }
@@ -501,14 +527,21 @@ function createBreakRoom(fGroup) {
   foliage.position.set(8.8, 1.05, 2.2); foliage.scale.set(1, 1.3, 1); fGroup.add(pot, foliage);
 }
 
+// Upgraded 3D Human with Textured, Sculpted Multi-Strand Hair
 function create3DHuman(ap) {
   const group = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: ap.skin, roughness: 0.52 });
-  const outfitMat = new THREE.MeshStandardMaterial({ color: ap.outfitColor, roughness: 0.65 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: ap.pantsColor, roughness: 0.75 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: ap.hairColor, roughness: 0.8 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: ap.skin, roughness: 0.58 });
+  const outfitMat = new THREE.MeshStandardMaterial({ color: ap.outfitColor, roughness: 0.68 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: ap.pantsColor, roughness: 0.78 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: ap.eyeColor });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5 });
+
+  const hairTex = createHairTexture(ap.hairColor);
+  const hairMat = new THREE.MeshStandardMaterial({
+    map: hairTex,
+    roughness: 0.65,
+    metalness: 0.08
+  });
 
   const leftLeg = new THREE.Group(); leftLeg.position.set(-0.095, 0.52, 0);
   const lPants = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.3, 6, 10), pantsMat); lPants.position.y = -0.22;
@@ -522,29 +555,98 @@ function create3DHuman(ap) {
   group.add(leftLeg, rightLeg);
 
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 8, 14), outfitMat);
-  torso.position.y = 0.84; torso.scale.set(1.06, 1, 0.76); torso.castShadow = true; group.add(torso);
+  torso.position.y = 0.84; torso.scale.set(1.06, 1, 0.76); torso.castShadow = true;
+  group.add(torso);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.215, 20, 20), skinMat);
-  head.position.y = 1.38; head.castShadow = true; group.add(head);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.215, 22, 22), skinMat);
+  head.position.y = 1.38; head.castShadow = true;
+  group.add(head);
 
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), eyeMat); eyeL.position.set(-0.07, 1.4, 0.19);
-  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), eyeMat); eyeR.position.set(0.07, 1.4, 0.19);
+  const browMat = new THREE.MeshStandardMaterial({ color: ap.hairColor, roughness: 0.8 });
+  const browL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.015, 0.02), browMat); browL.position.set(-0.07, 1.445, 0.195);
+  const browR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.015, 0.02), browMat); browR.position.set(0.07, 1.445, 0.195);
+  group.add(browL, browR);
+
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), eyeMat); eyeL.position.set(-0.07, 1.4, 0.19);
+  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), eyeMat); eyeR.position.set(0.07, 1.4, 0.19);
   group.add(eyeL, eyeR);
 
+  const hairGroup = new THREE.Group();
+  hairGroup.position.set(0, 1.38, 0);
+
+  const baseCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.228, 18, 16, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    hairMat
+  );
+  baseCap.rotation.x = -0.18;
+  hairGroup.add(baseCap);
+
   if (ap.hairStyle === "long") {
-    const hair = new THREE.Mesh(new THREE.CapsuleGeometry(0.225, 0.32, 8, 12), hairMat);
-    hair.position.set(0, 1.32, -0.07); group.add(hair);
+    for (let i = -3; i <= 3; i++) {
+      const strand = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 6, 10), hairMat);
+      strand.position.set(i * 0.052, -0.18, -0.15 + Math.abs(i) * 0.02);
+      strand.rotation.z = i * 0.04;
+      hairGroup.add(strand);
+    }
+    [-1, 1].forEach((side) => {
+      const frontLock = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.28, 6, 10), hairMat);
+      frontLock.position.set(side * 0.18, -0.06, 0.08);
+      frontLock.rotation.z = side * -0.12;
+      hairGroup.add(frontLock);
+    });
+  } else if (ap.hairStyle === "bob") {
+    for (let i = -3; i <= 3; i++) {
+      const strand = new THREE.Mesh(new THREE.CapsuleGeometry(0.058, 0.22, 6, 10), hairMat);
+      strand.position.set(i * 0.056, -0.08, -0.12 + Math.abs(i) * 0.03);
+      hairGroup.add(strand);
+    }
+    [-1, 1].forEach((side) => {
+      const sidePanel = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.18, 6, 10), hairMat);
+      sidePanel.position.set(side * 0.19, -0.03, 0.06);
+      hairGroup.add(sidePanel);
+    });
   } else if (ap.hairStyle === "bun") {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.225, 14, 14, 0, Math.PI * 2, 0, Math.PI / 2), hairMat); cap.position.y = 1.4;
-    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 12), hairMat); bun.position.set(0, 1.62, -0.1);
-    group.add(cap, bun);
+    const bunCore = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 14), hairMat);
+    bunCore.position.set(0, 0.25, -0.09);
+    const bunWrap = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.035, 8, 16), hairMat);
+    bunWrap.position.set(0, 0.24, -0.09);
+    bunWrap.rotation.x = Math.PI / 2.2;
+    hairGroup.add(bunCore, bunWrap);
+    [-1, 1].forEach((side) => {
+      const tendril = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.14, 4, 8), hairMat);
+      tendril.position.set(side * 0.19, -0.02, 0.1);
+      tendril.rotation.z = side * 0.18;
+      hairGroup.add(tendril);
+    });
   } else if (ap.hairStyle === "afro" || ap.hairStyle === "curly") {
-    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 16), hairMat); puff.position.set(0, 1.46, -0.02);
-    group.add(puff);
+    for (let i = 0; i < 18; i++) {
+      const angle = (i / 18) * Math.PI * 2;
+      const ringR = i % 2 === 0 ? 0.19 : 0.13;
+      const yOff = i % 2 === 0 ? 0.09 : 0.19;
+      const curl = new THREE.Mesh(new THREE.SphereGeometry(0.085 + Math.random() * 0.02, 10, 10), hairMat);
+      curl.position.set(Math.cos(angle) * ringR, yOff, Math.sin(angle) * ringR * 0.9 - 0.02);
+      hairGroup.add(curl);
+    }
+    const topCurl = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), hairMat);
+    topCurl.position.set(0, 0.24, -0.01);
+    hairGroup.add(topCurl);
+  } else if (ap.hairStyle === "fade") {
+    for (let i = -2; i <= 2; i++) {
+      const tuft = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.075, 0.24), hairMat);
+      tuft.position.set(i * 0.055, 0.21, 0.01);
+      tuft.rotation.x = -0.1;
+      hairGroup.add(tuft);
+    }
   } else {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.225, 14, 14, 0, Math.PI * 2, 0, Math.PI / 1.75), hairMat); cap.position.y = 1.4;
-    group.add(cap);
+    for (let i = -2; i <= 2; i++) {
+      const lock = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.14, 6, 8), hairMat);
+      lock.position.set(i * 0.058, 0.19, 0.04);
+      lock.rotation.set(Math.PI / 2.6, 0, i * -0.12);
+      hairGroup.add(lock);
+    }
   }
+
+  group.add(hairGroup);
   return { group, leftLeg, rightLeg };
 }
 
@@ -651,7 +753,7 @@ function buildCity() {
     bGroup.add(roofSlab);
 
     const trim = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_W + 0.48, 0.08, FLOOR_D + 0.48), new THREE.MeshBasicMaterial({ color: b.color }));
-    trim.position.y = roofY + 0.04; bGroup.add(trim);
+    trim.position.y = roofY - 0.02; bGroup.add(trim);
 
     cityGroup.add(bGroup);
   });
